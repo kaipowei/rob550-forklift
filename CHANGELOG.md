@@ -10,3 +10,6 @@ sim2d_v2 | UNTESTED on real (self test 14/14 PASS) | approach check per crate si
 restart_cam_pipeline_v1 | UNTESTED | bringup + apriltag + controller_node use_localization:=false (odom), max_linear_vel 0.1; no slam, no navigation | camera-only stack test, no map
 stack_test_v1 | UNTESTED | camera + odom only: `pick TAG` (fork insert -> measure tag once -> one RTR waypoint in odom at d-comp -> fork carry), `place TAG` (fork stack -> same drive -> fork release -> stop controller -> back out 15 cm with /cmd_vel); d 0.086, comp 0.02 | Event 3: insert / stack must work when the lidar is blocked; first see how plain RTR behaves
 sim2d_v3 | UNTESTED on real (self test 23/23 PASS; one pick+stack G3->R3 from START 69 s) | A* port (0.05 m grid, 8-conn, inflation 0.20, isLineFree 0.15, e9b535b heading fix), RTR waypoint queue, crates not in planner map by default | stop driving through walls; match the real planner
+stack_test_v1 | BROKEN (servo comm) | (see above) | with apriltag running, forklift_v4 read/write failed about 7 of 10 commands ("Incorrect status packet"); bringup only 6/6 OK, pipeline off 10/10 OK. Robot never moved.
+forklift_v5 | UNTESTED | every servo read / write retried up to 5 times, 10 ms apart, prints [retry] lines | apriltag (CPU load, 推論) breaks servo packets
+stack_test_v2 | UNTESTED | same as v1, imports forklift_v5 | retry servo comm
