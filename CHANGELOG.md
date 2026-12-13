@@ -13,3 +13,5 @@ sim2d_v3 | UNTESTED on real (self test 23/23 PASS; one pick+stack G3->R3 from ST
 stack_test_v1 | BROKEN (servo comm) | (see above) | with apriltag running, forklift_v4 read/write failed about 7 of 10 commands ("Incorrect status packet"); bringup only 6/6 OK, pipeline off 10/10 OK. Robot never moved.
 forklift_v5 | UNTESTED | every servo read / write retried up to 5 times, 10 ms apart, prints [retry] lines | apriltag (CPU load, 推論) breaks servo packets
 stack_test_v2 | UNTESTED | same as v1, imports forklift_v5 | retry servo comm
+stack_test_v2 | pick GOOD (user: inserted and lifted), place BROKEN | (see above) | place: "tag not visible" at step 0, the green box at carry (24 mm) blocks the camera (camera h 54-81 mm, 推論)
+stack_test_v3 | UNTESTED | place: Enter, fork to stack, then measure the tag (step 0); rest same as v2 | measure only after the box is above the camera
