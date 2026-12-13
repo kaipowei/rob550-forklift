@@ -1,0 +1,7 @@
+# per robot / per power-up, never commit
+forklift_cal.json
+forklift_heights.json
+__pycache__/
+*.pyc
+*.log
+*.csv

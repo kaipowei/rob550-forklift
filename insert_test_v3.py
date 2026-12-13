@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""
+insert_test_v3.py - go_to_tag (40 cm) -> lateral fix -> insert, all in one process (fast).
+Pipeline must be running (restart_pipeline_v1.sh). Waits for TF / tag / navigation itself.
+
+    python3 insert_test_v3.py 3 0.086            # tag 3, final distance tag face -> robot center
+    python3 insert_test_v3.py 3 0.086 --comp 0.02
+
+RTR stops ~2 cm short, so the insert goal is sent at d - comp.
+Enter once to start. Ctrl+C or any error: controller is stopped and a zero /cmd_vel is sent.
+Then restart the WHOLE pipeline: restarting only the controller replays the last path.
+Prints one line per step: tag angle, lateral (+ = robot left of the tag normal), D, time.
+Logs: ~/pipeline_logs/latest/insert_v3_<time>/run.csv (10 Hz), insert_lateral.csv (5 Hz).
+"""
+import argparse
+import math
+import os
+import subprocess
+import threading
+import time
+
+import rclpy
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
+from rclpy.time import Time
+from geometry_msgs.msg import PoseStamped, Twist
+from mbot_interfaces.msg import Pose2DArray
+from tf2_ros import Buffer, TransformListener
+
+GO_DIST = 0.40          # step 1 stop distance from the tag face (m)
+SAMPLES = 10            # tag detections averaged per measurement
+MAX_STEP1 = 1.5         # refuse a first drive longer than this (m)
+
+
+class Abort(Exception):
+    pass
+
+
+def yaw_of(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+class Runner:
+    def __init__(self, tag, out_dir):
+        self.frame = f"tagCustom48h12:{tag}"
+        self.n = rclpy.create_node("insert_test_v3")
+        self.buf = Buffer()
+        self.tfl = TransformListener(self.buf, self.n)
+        self.goal_pub = self.n.create_publisher(PoseStamped, "/goal_pose", 10)
+        self.cmd_pub = self.n.create_publisher(Twist, "/cmd_vel", 10)
+        self.wp_count = 0
+        self.cmd = (0.0, 0.0)
+        self.last_move = 0.0                       # wall time of the last non-zero /cmd_vel
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.n.create_subscription(Pose2DArray, "/waypoints", self._on_wp, latched)
+        self.n.create_subscription(Twist, "/cmd_vel", self._on_cmd, 10)
+        os.makedirs(out_dir, exist_ok=True)
+        self.run_csv = open(f"{out_dir}/run.csv", "w", buffering=1)
+        self.run_csv.write("t,map_x,map_y,map_yaw_deg,cmd_vx,cmd_wz\n")
+        self.lat_csv = open(f"{out_dir}/insert_lateral.csv", "w", buffering=1)
+        self.lat_csv.write("t,map_x,map_y,map_yaw_deg,lateral_left_cm,dist_to_goal_cm\n")
+        self.lat_goal = None
+        self.t0 = time.time()
+        self.tick_n = 0
+        self.n.create_timer(0.1, self._tick)
+        self.ex = SingleThreadedExecutor()
+        self.ex.add_node(self.n)
+        threading.Thread(target=self.ex.spin, daemon=True).start()   # TF stays fresh while we wait
+
+    # ---------- callbacks ----------
+    def _on_wp(self, _msg):
+        self.wp_count += 1
+
+    def _on_cmd(self, msg):
+        self.cmd = (msg.linear.x, msg.angular.z)
+        if abs(msg.linear.x) > 1e-4 or abs(msg.angular.z) > 1e-4:
+            self.last_move = time.time()
+
+    def _tick(self):
+        p = self.pose(wait=0)
+        if p is None:
+            return
+        x, y, yaw = p
+        t = time.time() - self.t0
+        self.run_csv.write(f"{t:.2f},{x:.3f},{y:.3f},{math.degrees(yaw):.1f},{self.cmd[0]:.3f},{self.cmd[1]:.3f}\n")
+        self.tick_n += 1
+        if self.lat_goal and self.tick_n % 2 == 0:
+            gx, gy, gyaw = self.lat_goal
+            dx, dy = x - gx, y - gy
+            lat = -dx * math.sin(gyaw) + dy * math.cos(gyaw)
+            along = -(dx * math.cos(gyaw) + dy * math.sin(gyaw))
+            self.lat_csv.write(f"{t:.2f},{x:.3f},{y:.3f},{math.degrees(yaw):.1f},{lat * 100:.1f},{along * 100:.1f}\n")
+
+    # ---------- measurements ----------
+    def pose(self, wait=2.0):
+        t_end = time.time() + wait
+        while True:
+            try:
+                tf = self.buf.lookup_transform("map", "base_footprint", Time())
+                t = tf.transform.translation
+                return t.x, t.y, yaw_of(tf.transform.rotation)
+            except Exception:
+                if time.time() >= t_end:
+                    return None
+                time.sleep(0.05)
+
+    def tag(self, timeout=10.0):
+        """Average SAMPLES fresh detections. Returns (report, map_tag):
+        report = (angle_deg, lateral_left_cm, D_cm) in the robot frame,
+        map_tag = (px, py, nx, ny) in map, normal unit length."""
+        base, mp, last, t_end = [], [], None, time.time() + timeout
+        while len(base) < SAMPLES:
+            if time.time() > t_end:
+                raise Abort(f"tag not visible ({len(base)} samples in {timeout:.0f} s)")
+            time.sleep(0.02)
+            try:
+                tb = self.buf.lookup_transform("base_footprint", self.frame, Time())
+                tm = self.buf.lookup_transform("map", self.frame, Time())
+            except Exception:
+                continue
+            age = (self.n.get_clock().now() - Time.from_msg(tb.header.stamp)).nanoseconds / 1e9
+            if tb.header.stamp == last or age > 1.0:
+                continue
+            last = tb.header.stamp
+            for tf, lst in ((tb, base), (tm, mp)):
+                q, t = tf.transform.rotation, tf.transform.translation
+                lst.append((t.x, t.y, 2 * (q.x * q.z + q.w * q.y), 2 * (q.y * q.z - q.w * q.x)))
+        x, y, nx, ny = [sum(c) / len(base) for c in zip(*base)]
+        th = math.atan2(-ny, -nx)
+        report = (math.degrees(th), (x * math.sin(th) - y * math.cos(th)) * 100,
+                  (x * math.cos(th) + y * math.sin(th)) * 100)
+        px, py, nx, ny = [sum(c) / len(mp) for c in zip(*mp)]
+        L = math.hypot(nx, ny)
+        if L < 0.7:
+            raise Abort("tag direction looks wrong")
+        return report, (px, py, nx / L, ny / L)
+
+    # ---------- driving ----------
+    def send(self, gx, gy, gyaw):
+        t_end = time.time() + 3
+        while self.goal_pub.get_subscription_count() == 0:
+            if time.time() > t_end:
+                raise Abort("nobody listens on /goal_pose (navigation_node down?)")
+            time.sleep(0.05)
+        c0 = self.wp_count
+        m = PoseStamped()
+        m.header.frame_id = "map"
+        m.header.stamp = self.n.get_clock().now().to_msg()
+        m.pose.position.x, m.pose.position.y = gx, gy
+        m.pose.orientation.z, m.pose.orientation.w = math.sin(gyaw / 2), math.cos(gyaw / 2)
+        t_send = time.time()
+        self.goal_pub.publish(m)
+        t_end = time.time() + 3
+        while self.wp_count == c0:
+            if time.time() > t_end:
+                raise Abort("no path on /waypoints within 3 s (goal lost or A* failed, see 3_navigation.log)")
+            time.sleep(0.02)
+        return c0, t_send
+
+    def wait_done(self, goal, c0, t_send, max_dist_cm, max_lat_cm=None, timeout=40):
+        gx, gy, gyaw = goal
+        t_end = time.time() + timeout
+        while True:
+            time.sleep(0.05)
+            p = self.pose(wait=0.5)
+            if p is None:
+                raise Abort("lost map->base_footprint")
+            dx, dy = gx - p[0], gy - p[1]
+            d = math.hypot(dx, dy) * 100
+            lat = (-dx * math.sin(gyaw) + dy * math.cos(gyaw)) * 100
+            if d > max_dist_cm or (max_lat_cm is not None and abs(lat) > max_lat_cm):
+                raise Abort(f"off course (distance to goal {d:.1f} cm, lateral {lat:.1f} cm)")
+            moved = self.last_move > t_send
+            if moved and time.time() - self.last_move > 0.8:
+                break                                   # was moving, now zero /cmd_vel for 0.8 s
+            if not moved and time.time() - t_send > 3:
+                break                                   # RTR found nothing to do (goal within 2 cm)
+            if time.time() > t_end:
+                raise Abort(f"timeout {timeout} s")
+        paths = self.wp_count - c0
+        return paths
+
+    def stop_robot(self):
+        subprocess.run(["pkill", "-INT", "-f", "lib/mbot_nav/controller_node"])
+        t_end = time.time() + 0.5
+        while time.time() < t_end:
+            self.cmd_pub.publish(Twist())
+            time.sleep(0.05)
+
+
+def line(name, report, t0, extra=""):
+    a, lat, D = report
+    print(f"{name:<14} angle {a:6.1f} deg  lateral {lat:6.1f} cm  D {D:5.1f} cm  {time.time() - t0:5.1f} s{extra}",
+          flush=True)
+
+
+def goal_on_normal(map_tag, dist):
+    px, py, nx, ny = map_tag
+    return px + dist * nx, py + dist * ny, math.atan2(-ny, -nx)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("tag", type=int)
+    ap.add_argument("d", type=float, nargs="?", default=0.086, help="final tag face -> robot center (m)")
+    ap.add_argument("--comp", type=float, default=0.02, help="RTR short-stop compensation (m)")
+    a = ap.parse_args()
+    if subprocess.run(["pgrep", "-f", "lib/mbot_nav/controller_node"], capture_output=True).returncode != 0:
+        print("controller_node is not running: run restart_pipeline_v1.sh first")
+        return 1
+    out_dir = os.path.expanduser(f"~/pipeline_logs/latest/insert_v3_{time.strftime('%H%M%S')}")
+    rclpy.init()
+    r = Runner(a.tag, out_dir)
+    try:
+        # ---- 0. wait for the pipeline, measure ----
+        t0 = time.time()
+        while r.pose(wait=0) is None or r.goal_pub.get_subscription_count() == 0:
+            if time.time() - t0 > 30:
+                raise Abort("no map->base_footprint or no navigation after 30 s")
+            time.sleep(0.1)
+        rep, mtag = r.tag(timeout=20)
+        line("0 start", rep, t0)
+        print(f"tag {a.tag}, final d {a.d:.3f} m (sent at {a.d - a.comp:.3f} m). Logs: {out_dir}")
+        input("Enter = run all steps (Ctrl+C = stop) ")
+
+        # ---- 1. go to 40 cm in front of the tag ----
+        t0 = time.time()
+        rep, mtag = r.tag()                              # fresh, in case the robot was touched
+        px, py, nx, ny = mtag
+        rx, ry, _ = r.pose()
+        if (rx - px) * nx + (ry - py) * ny <= 0:
+            raise Abort("robot is behind the tag plane, face the box to the camera")
+        g = goal_on_normal(mtag, GO_DIST)
+        dist0 = math.hypot(g[0] - rx, g[1] - ry)
+        if dist0 > MAX_STEP1:
+            raise Abort(f"first goal {dist0:.2f} m away, too far")
+        c0, ts = r.send(*g)
+        paths = r.wait_done(g, c0, ts, dist0 * 100 + 15)
+        rep, mtag = r.tag()
+        line("1 go_to_tag", rep, t0, "" if paths == 1 else f"  [paths {paths}]")
+
+        # ---- 2a. lateral fix: onto the tag normal, same distance ----
+        t0 = time.time()
+        gi = goal_on_normal(mtag, a.d - a.comp)           # insert goal from this close measurement
+        rx, ry, _ = r.pose()
+        along = (gi[0] - rx) * math.cos(gi[2]) + (gi[1] - ry) * math.sin(gi[2])
+        g1 = (gi[0] - along * math.cos(gi[2]), gi[1] - along * math.sin(gi[2]), gi[2])
+        c0, ts = r.send(*g1)
+        paths = r.wait_done(g1, c0, ts, 15)
+        rep, _ = r.tag()
+        line("2a lateral fix", rep, t0, "" if paths == 1 else f"  [paths {paths}]")
+
+        # ---- 2b. insert ----
+        t0 = time.time()
+        r.lat_goal = gi
+        c0, ts = r.send(*gi)
+        paths = r.wait_done(gi, c0, ts, 50, max_lat_cm=4)
+        time.sleep(0.3)
+        x, y, yaw = r.pose()
+        dx, dy = gi[0] - x, gi[1] - y
+        short = dx * math.cos(gi[2]) + dy * math.sin(gi[2])
+        left = -(-dx * math.sin(gi[2]) + dy * math.cos(gi[2])) * 100
+        yerr = math.degrees(math.atan2(math.sin(yaw - gi[2]), math.cos(yaw - gi[2])))
+        print(f"{'2b insert':<14} map: yaw err {yerr:5.1f} deg  lateral {left:6.1f} cm  "
+              f"d {a.d - a.comp + short:.3f} m  {time.time() - t0:5.1f} s"
+              + ("" if paths == 1 else f"  [paths {paths}]"), flush=True)
+        print(f"done. Logs: {out_dir}")
+        return 0
+    except (Abort, KeyboardInterrupt, EOFError) as e:
+        print(f"\n[stop] {e if isinstance(e, Abort) else 'Ctrl+C'}: stopping controller")
+        r.stop_robot()
+        print("controller stopped. Restart the WHOLE pipeline before the next run (rerun3).")
+        return 1
+    except Exception:
+        r.stop_robot()
+        raise
+    finally:
+        r.ex.shutdown()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
