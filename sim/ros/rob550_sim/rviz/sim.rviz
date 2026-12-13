@@ -1,0 +1,92 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+    Splitter Ratio: 0.5
+  - Class: rviz_common/Tool Properties
+    Name: Tool Properties
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Reference Frame: sim_world
+      Cell Size: 0.605
+      Plane Cell Count: 6
+      Offset:
+        X: 1.21
+        Y: 1.21
+        Z: 0
+      Color: 160; 160; 164
+    - Class: rviz_default_plugins/Map
+      Name: SLAM map
+      Enabled: true
+      Topic:
+        Value: /map
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Alpha: 0.6
+      Color Scheme: map
+    - Class: rviz_default_plugins/MarkerArray
+      Name: True arena (sim)
+      Enabled: true
+      Topic:
+        Value: /sim/markers
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot (where SLAM thinks)
+      Enabled: true
+      Description Topic:
+        Value: /robot_description
+      Alpha: 0.6
+    - Class: rviz_default_plugins/LaserScan
+      Name: Lidar /scan
+      Enabled: true
+      Topic:
+        Value: /scan
+        Reliability Policy: Best Effort
+      Size (m): 0.02
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 0; 0
+    - Class: rviz_default_plugins/Path
+      Name: A* path
+      Enabled: true
+      Topic:
+        Value: /planned_path
+      Color: 170; 0; 255
+      Line Width: 0.01
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: false
+  Enabled: true
+  Global Options:
+    Background Color: 240; 240; 240
+    Fixed Frame: map
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /goal_pose
+    - Class: rviz_default_plugins/SetInitialPose
+      Topic:
+        Value: /initialpose
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 250
+      X: 0.9
+      Y: 1.0
+    Saved: ~
+Window Geometry:
+  Height: 900
+  Width: 1400
