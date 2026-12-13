@@ -18,3 +18,4 @@ stack_test_v3 | UNTESTED | place: Enter, fork to stack, then measure the tag (st
 forklift_v5 | GOOD | (see above) | 2026-12-13: with apriltag running, 1 retry seen in place, no failure
 stack_test_v2 pick | GOOD with error | (see above) | inserted and lifted (user); odom d 0.081 (sent 0.066, RTR 1.5 cm short); then "stuck: did not reach 24 mm in 3.4 s" at carry with the box -> controller stopped (why place found no controller)
 stack_test_v3 place | GOOD | (see above) | stacked, about 1 cm too far (user); odom d 0.081; back out 15.7 cm, fork did not catch the box
+stack_test_v4 | UNTESTED | `full GREEN RED` (pick, fork stack, measure red tag, place, back out; no Enter in between); place d from --d-place (default 0.096); fork_to(): "stuck" within 3 mm of the target = warn and go on | one-run test; fork plate pushes the green box to ~0.085 so place at 0.086 went ~1 cm too far (user eye); v2 pick stopped on "stuck" at carry
