@@ -4,3 +4,4 @@ test_servo_v1 | GOOD | read / move --yes (+200 steps and back), added --max-volt
 test_full_travel_v1 | BROKEN | slow find-bottom, then full speed (Profile Velocity 500) up / down / up | full travel test (option B + 500); ran 12000 steps down with no stall, aborted (no hard stop detected)
 test_full_travel_v2 | BROKEN (goes down too far per user) | full speed 85% travel using measured top 967 / end 12963 (this boot only), PWM 885 | v1 had no hard stop to detect
 test_full_travel_v3 | UNTESTED (ran OK in log at 0.75) | --fraction arg (default 0.75, range 0.1-0.85) for the down distance | v2 at 0.85 went down too far
+insert_test_v8 | UNTESTED | step 1 sends one waypoint straight to /waypoints (skips A*) when no occupied /map cell is within 12 cm of the line; else A* as before | after a restart A* refuses unknown cells, step 1 failed with "Failed to plan path"
