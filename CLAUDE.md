@@ -23,23 +23,24 @@ Event 3 (叉車疊箱) 的所有開發都在這個 repo。上層 `Botlab/CLAUDE.
 新文件的規則:給隊友看的用英文,只有 Kaipo 和 Claude 看的用中文。Event 3 文件只放在這個 repo,不要放 Botlab 根目錄或記憶檔。dev log 太長時開 v2,舊的不動。
 
 ## 斷點 (每次 /session-close 覆蓋這一節,只寫「現在」)
-最後更新:2026-12-13。比賽一週內 (Kaipo 12/12 說的),Report 12/18。
+最後更新:2026-12-14 (session close)。比賽一週內 (Kaipo 12/12 說的),Report 12/18。
 
-**A. 疊箱 (camera + odom,`stack_test`)**:v9 `full` 模式兩次成功;v10 只改常數加速,還沒測。
-- 下一步:測 `stack_test_v10.py full 3 4`,有問題退回 v9。指令在 `docs/stack_test_dev_log_v1.md` 第 6 節。
-- 待問 TA:凹槽寬度、箱子擺法 (會不會斜 45°、叉槽會不會朝牆)、能不能先進場地測、對正時碰牆怎麼算。
-- 未解問題在 dev log 第 5 節 (窄空間原地轉、叉車 CLI 出錯會關扭力、carry 卡住 0.5 mm、`--d-place` 只校正過一次)。
+**A. 整場 (MCL + A* + 自寫開車 + stack_test 對正,`event3_run`)**:v4 真車完整跑完 3->4、7->8 兩組 (12/14 凌晨,Kaipo:「基本上沒問題」)。過程與數據在 `docs/event3_run_dev_log_v1.md`。
+- 對正常要 2 到 4 輪。數據:紅箱進場點 0.45 m,第 1 輪在 43 到 45 cm 量法線錯 7 到 9°;綠箱 0.28 到 0.30 m 只錯 0 到 0.6°。提案紅箱 entry_d 改 0.30 m (進場點空間 0.30 m,夠),Kaipo 說先緩緩。
+- 手動調速:goto 用 `--v`、`--kv`、`--settle`;對正、插入、轉向在 `stack_test_v10_1.py` 第 79 到 88 行 (要改就複製成 v10_2)。
+- stack_test 本身:v10 3/3 成功,v10_1 拿掉起點限制 (dev log 在 `docs/stack_test_dev_log_v1.md`)。
 
 **B. 模擬器**:純 Python `sim/sim2d_v3.py` 可用;ROS 版 `rob550_sim` 做完步驟 A、B。
 - 卡住:模擬裡 slam_toolbox 只吃第一圈掃描。
 - 要先決定:比賽用 slam_toolbox 還是 `mbot_slam slam_node` (Atman 真車用後者),模擬器再接那一套,然後做步驟 C。
 - 細節在 `docs/sim_status_v1.md`。
 
-**C. 開到箱子前 (map + A*)**:insert_test v8 (直線無障礙時跳過 A*) 測過,A* 在未知格會失敗。預備點路線 (例如 G2 的問題) 在另一個 session 測試,結果沒有記到這裡 (待 Kaipo 補)。
+**C. 一條龍操作介面 (另一個 session 在做)**:交接文件 `docs/match_ui_handoff_v1.md`。已有 (大多 UNTESTED):`event3_plan_v1` (新配置格式、選面、順序)、`event3_run_v5` (sim 183 s 兩組)、`event3_menu_v1`、`event3_preflight_v1`、`event3_drive_v1`、`sim/map_sim_v2` (假相機)、`maps/event3_layout_v5.yaml`。
+- 待測 edge case (Kaipo 12/14 畫的圖):左上房間兩個綠箱一前一後 (要先拿前面的)、房間正中央的綠箱 (叉槽朝左右,進場點可能不到 0.21 m)、紅箱在空地中間 (四面可放)。
 
-**硬體**:車 12/13 凌晨沒電了。下次開機要重新 calibrate 叉車。
+**硬體**:12/13 晚 lidar 啟動逾時 1 次、叉車馬達斷電 1 次、叉車通訊連續失敗 (推論:電池)。下次先充電,開機後重新 calibrate 叉車。
 
-**下次第一件事**:Kaipo 選 A (測 v10) 或 B (SLAM 選擇)。
+**下次第一件事**:繼續一條龍介面,在模擬器測上面的 edge case,再上真車用選單跑。
 
 ## 開發流程
 1. **筆電**:`git pull`。要改行為就複製成新版本 (例如 `stack_test_v10.py` 複製成 `stack_test_v11.py`),舊版不動。

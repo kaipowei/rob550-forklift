@@ -1,0 +1,12 @@
+# Event 3 layout v5 (2026-12-14): same boxes as layout v4, new format (event3_plan_v1.py).
+# MAP frame of event3_slam_v1.yaml. pair = odd tag of the box (tag k on slot faces, k+1 on the others).
+# yaw_deg = direction a SLOT face (tag k) points to. Red boxes: v4 gave the even face, so yaw = even yaw + 90.
+# G3 position is still an ESTIMATE (check the camera "face in map" on the next robot run).
+map: event3_slam_v1.yaml
+box_size: 0.10
+start: [0.0, 0.0]
+boxes:
+  - {color: green, pair: 3, x: -0.227, y: 1.539, yaw_deg: 45}
+  - {color: green, pair: 7, x: -0.203, y: 0.389, yaw_deg: 43.5}
+  - {color: red, pair: 3, x: 1.486, y: 2.185, yaw_deg: -4.6}
+  - {color: red, pair: 7, x: 2.108, y: 1.671, yaw_deg: -80.2}

@@ -54,3 +54,10 @@ event3_run_v4.py | FIX | fork_go called itself (the fork_to -> fork_go replace a
 goto_test_v2.py | GOOD (sim) | wait_map(): wait up to 10 s for TF map -> base_footprint instead of a fixed 1 s (init waits after sending the start pose) | robot: "map does not exist" right after a working init (TF discovery took > 1 s)
 event3_run_v4.py | FIX | start uses goto_test_v2.wait_map instead of a fixed 1 s | same
 maps/event3_layout_v4.yaml | DATA | top-left room crate is now green 3/4 (tag 3), same place as green 5 in v3; pairs 3->4, 7->8 (rules: green k/k+1 onto red k/k+1) | robot: tag 5 not visible (crate changed by Kaipo)
+| event3_plan_v1.py | UNTESTED (laptop run only) | planning only, no ROS: new layout format (boxes: color, pair, x, y, yaw), pick = green slot faces, place = any red face, entry distance chosen automatically, mbot_nav A* rules for path lengths, best order of pairs | match UI step 1a; rule: green k onto red k, each box has tags k and k+1 |
+| maps/event3_layout_v5.yaml | DATA | layout v4 boxes in the new format (G3, G7, R3, R7) | input for event3_plan_v1 |
+| event3_run_v5.py | GOOD (sim, fake fork + fake camera), UNTESTED (robot) | runs the new layout format through event3_plan_v1; inherits driving from v4; checks the tag against the layout before inserting (--max-diff 0.20); prints the tags it sees | match UI step 1b; sim: both pairs in 183 s |
+| sim/map_sim_v2.py | GOOD (laptop) | map_sim_v1 for the new layout, plus a fake camera (tag TF) | test the real (non --sim) code path |
+| event3_drive_v1.py | GOOD (laptop, fake terminal), UNTESTED (robot) | hold-to-move driving, fixed 0.2 m/s and 0.6 rad/s, w s a d or arrows, m = done | mapping by hand; teleop_v1 felt odd |
+| event3_preflight_v1.py | UNTESTED (only the all-FAIL path ran) | OK / FAIL + fix for nodes, lidar, odom, camera, battery (11.0 V limit is an assumption), fork, A* map, start pose, plan | catch the errors of the last robot night before the run |
+| event3_menu_v1.py | UNTESTED (robot) | one English menu: update, fork, map, layout, start, pose, check, run, stop | match UI step 2 |
