@@ -30,7 +30,7 @@ plan = importlib.import_module(PLANNER)
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 MAPS = os.path.join(REPO, "maps")
-EDITOR = os.path.join(REPO, "layout_editor_v4.html")
+EDITOR = os.path.join(REPO, "layout_editor_v5.html")
 CAR_FILE = os.path.expanduser("~/.event3_car.json")
 CAR_USER = "mbot"
 
