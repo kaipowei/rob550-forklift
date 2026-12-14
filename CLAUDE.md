@@ -1,112 +1,88 @@
-# forklift:版本開發流程與已知問題
+# rob550-forklift:Event 3 開發 (CLAUDE.md v2, 2026-12-13)
 
-MBot(Pi 5、ROS 2 jazzy)開到 AprilTag 箱子前,把叉子插進叉槽。
-狀態日期:2026-12-12。用繁體中文回答。
+給 Kaipo 和 Claude (筆電與車上)。用繁體中文回答。
+Event 3 (叉車疊箱) 的所有開發都在這個 repo。上層 `Botlab/CLAUDE.md` 也會一起載入,那份只管課程整體 (CP、考試、工時)。
+舊版 v1 (insert_test v7 時期) 的內容已搬到 `docs/insert_test_dev_log_v1.md`,沒有刪任何東西。
 
-## 目前版本
+## 每個 session 開始時
+1. 讀下面的「斷點」。Event 3 進度以這裡為準,不要從記憶檔或 Botlab 的 CLAUDE.md 找。
+2. 筆電跑 `git pull --ff-only` 和 `git status -sb`,確認和 GitHub 一致。
+3. 要細節時才讀對應的 dev log。
 
-| 檔案 | 用途 |
-|---|---|
-| `insert_test_v7.py` | 主程式:go_to_tag(40 cm)→ 量一次 tag → 插入 |
-| `restart_pipeline_v1.sh` | 停掉並重開所有節點 |
-| `forklift_v4.py` | 叉車升降(跟 v7 分開執行) |
+## 文件地圖 (一個主題只有一個家)
+| 檔案 | 讀者 | 語言 | 內容 | 什麼時候更新 |
+|---|---|---|---|---|
+| `CLAUDE.md` | Kaipo、Claude | 中文 | 規則、斷點 | 每次收工覆蓋「斷點」 |
+| `docs/stack_test_dev_log_v1.md` | Kaipo、Claude | 中文 | camera + odom 疊箱:過程、每版結果、未解問題、執行指令 | 這條線有進展時往下加 |
+| `docs/insert_test_dev_log_v1.md` | Kaipo、Claude | 中文 | map + A* 插入 (insert_test v1 到 v8)、RTR 已知問題 | 這條線有進展時 |
+| `docs/sim_status_v1.md` | 隊友 (Atman)、Kaipo | 英文 | 模擬器:架構、完成、卡住、sim-to-real 清單 | 模擬器有進展時 |
+| `README.md` | 隊友 | 英文 | 目錄:每支程式做什麼、現在該用哪一版、怎麼跑 | 「目前版本」換了的時候 |
+| `FORKLIFT_README.md` | 隊友 | 英文 | 叉車驅動與校正 | 叉車程式改了的時候 |
+| `CHANGELOG.md` | 所有人 | 英文 | 每個版本一行:version、status、what、why | 每個新版本 |
 
-車上執行(擺好車和箱子,叉子在插入高度):
+新文件的規則:給隊友看的用英文,只有 Kaipo 和 Claude 看的用中文。Event 3 文件只放在這個 repo,不要放 Botlab 根目錄或記憶檔。dev log 太長時開 v2,舊的不動。
 
-```bash
-~/forklift/restart_pipeline_v1.sh && source /opt/ros/jazzy/setup.bash && source ~/mbot_ws/install/setup.bash && cd ~/forklift && python3 insert_test_v7.py 3 0.086 --comp 0.03
-```
+## 斷點 (每次 /session-close 覆蓋這一節,只寫「現在」)
+最後更新:2026-12-13。比賽一週內 (Kaipo 12/12 說的),Report 12/18。
 
-車上的別名是 `rerun7`(在 `~/.bashrc`,不在 repo 裡)。
-印出 `0 start` 後按 Enter 全自動跑完。Ctrl+C 停車,之後要整套重開。
+**A. 疊箱 (camera + odom,`stack_test`)**:v9 `full` 模式兩次成功;v10 只改常數加速,還沒測。
+- 下一步:測 `stack_test_v10.py full 3 4`,有問題退回 v9。指令在 `docs/stack_test_dev_log_v1.md` 第 6 節。
+- 待問 TA:凹槽寬度、箱子擺法 (會不會斜 45°、叉槽會不會朝牆)、能不能先進場地測、對正時碰牆怎麼算。
+- 未解問題在 dev log 第 5 節 (窄空間原地轉、叉車 CLI 出錯會關扭力、carry 卡住 0.5 mm、`--d-place` 只校正過一次)。
 
-參數:`tag`、`d`(最後 tag 面到車子中心,m)、`--comp`(多推的量,預設 0,目前用 0.03)、`--lateral-fix`(插入前先側向修正,預設關)。
+**B. 模擬器**:純 Python `sim/sim2d_v3.py` 可用;ROS 版 `rob550_sim` 做完步驟 A、B。
+- 卡住:模擬裡 slam_toolbox 只吃第一圈掃描。
+- 要先決定:比賽用 slam_toolbox 還是 `mbot_slam slam_node` (Atman 真車用後者),模擬器再接那一套,然後做步驟 C。
+- 細節在 `docs/sim_status_v1.md`。
 
-### v7 最近 3 趟(map 換算值,不是實測)
+**C. 開到箱子前 (map + A*)**:insert_test v8 (直線無障礙時跳過 A*) 測過,A* 在未知格會失敗。預備點路線 (例如 G2 的問題) 在另一個 session 測試,結果沒有記到這裡 (待 Kaipo 補)。
 
-| 時間 | 起點 角度 / 側偏 / 距離 | go_to_tag 後 | 插入後 角度差 / 側偏 / d |
-|---|---|---|---|
-| 17:57 | 9.2° / 10.6 cm / 66 cm | 3.8° / 3.3 cm | −0.6° / 0.3 cm / 0.070 m |
-| 17:58 | 21.6° / 25.8 cm / 80 cm | 4.9° / 5.4 cm | −0.4° / 0.2 cm / 0.071 m |
-| 17:59 | −13.0° / −8.7 cm / 68 cm | 2.4° / 2.7 cm | −0.4° / −0.1 cm / 0.071 m |
+**硬體**:車 12/13 凌晨沒電了。下次開機要重新 calibrate 叉車。
 
-三趟程式都跑到 `done`。叉子實際有沒有插好、箱子有沒有被推動,**沒有記錄**。
+**下次第一件事**:Kaipo 選 A (測 v10) 或 B (SLAM 選擇)。
 
-## 版本開發流程
-
-1. **筆電**:`git pull`。要改行為就複製成新版本(`insert_test_v7.py` → `insert_test_v8.py`),舊版不動。
-2. 改之前先給短提案,等使用者同意。改動要小,一版只驗證一件事。
-3. 靜態檢查:`python3 -m py_compile insert_test_v8.py`(shell script 用 `bash -n`)。筆電沒有車,不能實測。
+## 開發流程
+1. **筆電**:`git pull`。要改行為就複製成新版本 (例如 `stack_test_v10.py` 複製成 `stack_test_v11.py`),舊版不動。
+2. 改之前先給短提案,等 Kaipo 同意。改動要小,一版只驗證一件事。
+3. 靜態檢查:`python3 -m py_compile <檔案>` (shell script 用 `bash -n`)。筆電沒有車,不能實測 (模擬器可以的話先在模擬器跑)。
 4. 在 `CHANGELOG.md` 加一行:`version | status | what changed | why`,status 先寫 `UNTESTED`。
-5. `git commit`、`git push`。
+5. commit、push 之前先問 Kaipo。commit 訊息不加 Co-Authored-By。
 6. **車上**:`cd ~/forklift && git pull --ff-only`。車上不直接改 code。
-7. 使用者自己跑,把終端機輸出貼回筆電。更新 status 為 `GOOD` / `BROKEN`,寫下實際現象(叉子、箱子)。
+7. Kaipo 自己跑,把終端機輸出貼回筆電。status 改成 `GOOD` 或 `BROKEN`,寫下實際現象 (叉子、箱子)。
 
-新版本要跟著改:檔案開頭說明、node 名稱、log 資料夾名稱 `insert_vN_*`、錯誤訊息裡的 `rerunN`。
+新版本要跟著改:檔案開頭說明、node 名稱、log 資料夾名稱、錯誤訊息裡的版本號。
 
-不進 git:`__pycache__/`、`forklift_cal.json`(每次上電都會重寫)。
-`forklift_heights.json`(教過的高度,每台車不同)也不進 git,只存在車上。
+不進 git (見 `.gitignore`):`__pycache__/`、`forklift_cal.json` (每次上電都會重寫)、`forklift_heights.json` (每台車不同,只存在車上)、log、csv。
 
 ## 安全與工作規則
-
 - 任何會讓車輪或叉車動的指令,執行前先問,每次都要問。
 - 不刷韌體。不猜;推論要標明是推論。
-- 使用者手動測試時,不要 stop/start/restart 任何節點。
+- Kaipo 手動測試時,不要 stop、start、restart 任何節點。
 - 指令給可直接貼的一整段;回報盡量一步一行。
+- repo 保持私人。不要把每台車的半徑、校正值寫進 main 當成共用值。
 
-## 外部相依(不在這個 repo)
+## 外部相依 (不在這個 repo)
+- 車上 `~/mbot_ws`:bringup、slam_toolbox、apriltag、`mbot_interfaces`。
+- 車上 `~/mbot_ros_labs` (git repo 在 `src/`,branch `kaipo-branch`):`navigation_node`、`controller_node`。
+- **車上有未 commit 的修改**:`mbot_nav/src/navigation_node.cpp` 第 178 行的 `planPath();` 被註解掉 (拿掉每秒重新規劃);還有只在車上的 commit e9b535b (刪點後重算 heading)。筆電的 `mbot_nav` 沒有這兩個。
+- micro-ROS agent 是系統服務;tag 設定 Custom48h12、邊長 0.054 m (實物尺寸沒量過)。
+- 筆電:ROS 2 Jazzy 已裝;模擬 workspace `~/rob550_sim_ws`,用 `bash sim/ros/build_v1.sh` 編譯。
 
-- `~/mbot_ws`:bringup、slam_toolbox、apriltag、`mbot_interfaces`。
-- `~/mbot_ros_labs`(git repo 在 `src/`,branch `kaipo-branch`):`navigation_node`、`controller_node`。
-- **車上有未 commit 的修改**:`mbot_nav/src/navigation_node.cpp` 第 178 行的 `planPath();` 被註解掉(拿掉每秒重新規劃),備份 `.v0.bak`,已 `colcon build --packages-select mbot_nav`。v7 的第 1 步依賴它。
-- micro-ROS agent 是系統服務;tag 設定 Custom48h12、邊長 0.054 m(實物尺寸沒量過)。
+## 操作陷阱 (所有腳本通用)
+- 用手搬車後一定要整套重開,否則 map 位置停在舊處。
+- `/waypoints` 是 transient_local:只重啟 controller 會重走舊路徑。
+- `start_pipeline.sh` 這類腳本用 `pkill -f`,也會關掉手動開的同名節點。
+- 叉車馬達在 apriltag 開著時通訊常失敗,要用有重試的 `forklift_v5.py`。
+- Foxglove 不顯示地圖 (`/map`、`/tf` 正常),暫不處理。
 
-## 流程內部(v7)
-
-1. 等 controller、TF `map->base_footprint`、navigation 就緒;量 tag(10 筆)。
-2. 第 1 步:發 `/goal_pose`(經 A*),停在 tag 法線上 40 cm。
-3. 插入:直接發一個點的 `Pose2DArray` 到 `/waypoints`(跳過 A*),目標 d − comp。
-4. 停車條件:tag 看不到、3 秒內沒路徑、偏離「起點→目標」直線超過 4 cm、離目標超過 50 cm、單步超過 40 秒。停車時關掉 controller 並送零速 `/cmd_vel`。
-
-log:`~/pipeline_logs/<時間>/insert_v7_*/` 有 `steps.txt`、`run.csv`(10 Hz)、`insert_lateral.csv`(5 Hz,相對 tag 法線)。
-
-## 已知問題
-
-### 未解決
-
-| 問題 | 證據 | 現在怎麼處理 |
-|---|---|---|
-| RTR 少走約 2 cm(`dist_thresh_ = 0.02`) | 多趟量到 1.4–2.7 cm | `--comp` 補償 |
-| 插入結果不穩定,有時插歪把箱子推走 | 使用者回報(v4–v5 期間);v7 三趟沒記錄實際結果 | 未解 |
-| 不同視角量 tag 角度差 5–9° | 量測 | 原因未知:小 tag 估計 或 odom/SLAM 角度(推論) |
-| 相機側偏和 map 側偏曾差約 4 cm | 一次量測 | 原因未知 |
-| 插入時 RTR 先轉向目標「點」,插完再原地轉到目標角度,叉子在槽裡被扭 | code | go_to_tag 後角度大時注意 |
-| 插入時沒有視覺回授(近距離看不到 tag) | log | 只能靠 map/odom |
-| 小移動只有 odom:SLAM 要移動 10 cm 或轉 0.2 rad 才更新 | 設定檔 | 目視確認 |
-| 重開後箱子前方多是未知格,A* 不走未知格(`occ < 0`),第 1 步可能沒路徑 | 一次量到線上 42 格有 35 格未知;造成之前失敗是推論 | 重跑;插入步驟已繞過 A* |
-| tag 太遠太斜幾乎偵測不到 | 103 cm、29°:42 則只有 1 則 | 起點 60–80 cm、角度約 20° 內 |
-| A* 離障礙物 20 cm 內不規劃,目標 < 15 cm 直接失敗 | code | 箱子在 /map 上沒出現(推論:比光達低) |
-
-### 操作陷阱
-
-- 用手搬車後**一定要整套重開**,否則 map 位置停在舊處。
-- `/waypoints` 是 transient_local:**只重啟 controller 會重走舊路徑**。(早期「車亂跑」可能是這個,推論)
-- RTR 對 2 cm 以內的目標不會動;幾公分的微調會先大角度轉向(4 cm 的目標曾轉 9°,2.6 cm 側移轉約 87°)。
-- `go_to_tag_v1.py` 送出 goal 後常以 `no map->base_footprint` 結束(推論:`input()` 期間沒 spin);v3 起不再用它。
-- `start_pipeline.sh` 腳本類用 `pkill -f`,也會關掉手動開的同名節點。
-- Foxglove 不顯示地圖(`/map`、`/tf` 正常),暫不處理。
-
-## 舊版本紀錄
-
-| 版本 | 結果 |
-|---|---|
-| go_to_tag_v1.py | 可開到 40 cm;監看迴圈會報錯結束 |
-| insert_test_v1.sh | 壞:`set -u` 讓 ROS setup 失敗 |
-| insert_test_v2.sh | 可跑;每趟約 56 秒,大多在啟動 Python |
-| v3.py | 單一程式較快;插入目標曾 A* 失敗;結束時 core dump |
-| v4.py | 插入改直接發 `/waypoints`;修 core dump;controller 啟動競態 |
-| v5.py | 反覆對正:在 ±5° 之間擺,越修越歪 |
-| v6.py | 拿掉對正和側向修正;偏離檢查基準錯,插入一開始就被停 |
-| v7.py | 偏離檢查改成「起點→目標」直線 |
-
-曾確認成功(使用者回報)的一趟:go_to_tag → 側向修正 → 插入目標 d = 0.066(即 0.086 + 0.02 補償)。
+## Session close 設定
+在這個資料夾打 `/session-close` 時,通用 skill 讀這一節 (這一節優先於 skill 的預設)。
+- repo:只有這個 repo。
+- 收工要做:
+  1. 覆蓋上面的「斷點」(只寫現在,舊的不保留;過程寫進 dev log)。
+  2. 這次的發現與數據,往下加到對應的 dev log。
+  3. 換了「目前版本」就更新 `README.md` 的版本表;新版本在 `CHANGELOG.md` 加一行。
+  4. 工時加一行到 `Botlab/CLAUDE.md` 的「工時紀錄」(整個課程只記一個地方)。
+  5. commit 訊息不加 Co-Authored-By。push 要問 Kaipo (車上靠 pull 拿 code,不 push 車上就拿不到)。
+- 同時開兩個 session 時:每個 session 只改「斷點」裡自己那一條 (A、B 或 C) 和自己的 dev log;改之前先 `git pull`。
+- 小提醒清單:車的電池、叉車要不要重新 calibrate、有沒有 push。

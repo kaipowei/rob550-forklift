@@ -9,10 +9,10 @@
 
 | Track | Files | Use it for |
 |---|---|---|
-| Pure Python (matplotlib) | `sim2d_v1.py` to `sim2d_v3.py` | Fast checks: geometry, approach lines, task flow, later Monte Carlo runs |
-| ROS 2 (RViz) | `ros/rob550_sim/` (package), `ros/build_v1.sh` | Run the REAL robot nodes unchanged (slam, navigation_node, controller_node, strategy nodes) against a fake robot |
+| Pure Python (matplotlib) | `sim/sim2d_v1.py` to `sim/sim2d_v3.py` | Fast checks: geometry, approach lines, task flow, later Monte Carlo runs |
+| ROS 2 (RViz) | `sim/ros/rob550_sim/` (package), `sim/ros/build_v1.sh` | Run the REAL robot nodes unchanged (slam, navigation_node, controller_node, strategy nodes) against a fake robot |
 
-Shared inputs: `arena_v1.yaml` (arena), `mbot_forklift_dimensions.yaml` (robot + fork geometry).
+Shared inputs (in `sim/`): `arena_v1.yaml` (arena), `mbot_forklift_dimensions.yaml` (robot + fork geometry).
 
 ## Arena and robot data
 - Arena: competition figure, scaled with real measurements. Panel 50 cm, post 10.5 x 10.5 cm, post height 25.5 cm, so post pitch is 60.5 cm and the arena is about 2.42 m.
@@ -30,11 +30,11 @@ Shared inputs: `arena_v1.yaml` (arena), `mbot_forklift_dimensions.yaml` (robot +
 | sim2d_v2 | Approach check per crate side (pre-pose 40 cm from the tag face, straight insert, turn in place), Run pick/stack button, reverse out | Self test 14/14. With figure positions only G3 is clear at 40 cm; G2 works at 10 to 20 cm, G4 at 10 to 25 cm; G1 is blocked by G2 |
 | sim2d_v3 | A* ported from `astar_planner.cpp` + `obstacle_distance_grid.cpp` (8-connected, inflation 0.20 m, isLineFree 0.15 m, e9b535b heading fix), RTR waypoint queue | Self test 23/23. START, pick G3, stack on R3: 69 s in sim, no wall hit |
 
-Run: `python3 sim2d_v3.py` (window), `--test` (self test), `--png out.png` (snapshot).
+Run (in `sim/`): `python3 sim2d_v3.py` (window), `--test` (self test), `--png out.png` (snapshot).
 
 ### ROS 2 track
 - Laptop has ROS 2 Jazzy (installed 2026-12-13).
-- Step A (done): workspace `~/rob550_sim_ws` with symlinks to the real `mbot_interfaces`, `mbot_description`, `mbot_nav`, plus `rob550_sim`. Build with `bash ros/build_v1.sh` (it forces the system Python 3.12; a uv or conda python3 breaks the ROS build).
+- Step A (done): workspace `~/rob550_sim_ws` with symlinks to the real `mbot_interfaces`, `mbot_description`, `mbot_nav`, plus `rob550_sim`. Build with `bash sim/ros/build_v1.sh` (it forces the system Python 3.12; a uv or conda python3 breaks the ROS build).
 - Step B (done): `sim_world_node` plays the robot.
   - Firmware part: subscribes `/cmd_vel`, publishes `/odom` and TF `odom -> base_footprint` (same frames as `mbot_firmware_ros/src/mbot_ros_comms.c`), `/joint_states`.
   - Lidar part: `/scan` in frame `lidar_link` (yaw 3.14 as in the URDF), raycast against posts and walls, fork rails and rack block some beams.
