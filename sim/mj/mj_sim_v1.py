@@ -50,6 +50,14 @@ CAM_HALF_FOV = math.radians(30)
 CAM_MAX_D = 1.2
 CAM_MAX_FACE = math.radians(65)   # tag seen more obliquely than this is not detected
 ODOM_SCALE_V, ODOM_SCALE_W = 1.01, 0.985   # odometry error, ASSUMPTION
+WHEEL_BASE = 0.169          # m, wheel centers in the model
+GYRO_SWITCH = 0.1           # rad/s: firmware gyrodometry uses the gyro only above this wheel / gyro difference
+# Stress test (environment variables, all 0 = off = the normal sim):
+#   GAIN_DIFF   right wheel faster than left by this fraction (0.05 = 5 %), the encoders do not see it
+#   CMD_DELAY   /cmd_vel is applied this many s late; CMD_JITTER adds 0..this s more, at random
+#   GYRO_BIAS   odometry heading drifts this many deg/s
+#   LIDAR_JUNK  this fraction of the beams returns a random short range
+STRESS = ("GAIN_DIFF", "CMD_DELAY", "CMD_JITTER", "GYRO_BIAS", "LIDAR_JUNK")
 # Error of the measured tag normal vs distance camera -> tag (m). From the real run of 2026-12-14
 # (docs/event3_run_dev_log_v1.md section 4): 0 to 0.6 deg at about 0.23 m, 7 to 9 deg at about 0.39 m.
 # The sign is fixed per box face (random per seed), so averaging frames does not remove it.
@@ -73,6 +81,10 @@ class MjSim(Node):
         self.d = mujoco.MjData(self.m)
         self.noise, self.rng = noise, np.random.default_rng(seed)
         self.base = self.m.body("base").id
+        if os.environ.get("NO_WALL_HIT") == "1":       # walls do not stop anything (they are only seen)
+            for i in range(self.m.ngeom):
+                if self.m.geom(i).name.startswith("wall"):
+                    self.m.geom_contype[i] = self.m.geom_conaffinity[i] = 0
         self.qx, self.qy, self.qyaw = (self.m.joint(n).qposadr[0] for n in ("base_x", "base_y", "base_yaw"))
         self.vadr = [self.m.joint(n).dofadr[0] for n in ("base_x", "base_y", "base_yaw")]
         self.qfork = self.m.joint("fork").qposadr[0]
@@ -80,6 +92,9 @@ class MjSim(Node):
         self.fork_goal = self.fork_cmd = 0.0
         self.fork_speed = 0.05
         self.cmd, self.cmd_t, self.vel = (0.0, 0.0), 0.0, [0.0, 0.0]
+        self.stress = {k: float(os.environ.get(k, 0) or 0) for k in STRESS}
+        self.stress_rng = np.random.default_rng(seed + 2000)
+        self.late, self.active = [], (0.0, 0.0)        # commands on their way (CMD_DELAY)
         self.odom = [0.0, 0.0, 0.0]
         self.wall_hits, self.hit_log_t = 0, 0.0
         self.tag_cache = {}
@@ -119,6 +134,9 @@ class MjSim(Node):
     # ------------------------------------------------------------- inputs
     def _on_cmd(self, msg):
         self.cmd, self.cmd_t = (msg.linear.x, msg.angular.z), time.time()
+        delay, jitter = self.stress["CMD_DELAY"], self.stress["CMD_JITTER"]
+        if delay or jitter:
+            self.late.append((self.d.time + delay + self.stress_rng.uniform(0, jitter), self.cmd))
 
     def poll_fork(self):
         while True:
@@ -138,22 +156,32 @@ class MjSim(Node):
 
     def step(self):
         dt = self.m.opt.timestep
-        cmd = self.cmd if time.time() - self.cmd_t < CMD_TIMEOUT / self.speed else (0.0, 0.0)
+        if self.stress["CMD_DELAY"] or self.stress["CMD_JITTER"]:
+            while self.late and self.late[0][0] <= self.d.time:
+                self.active = self.late.pop(0)[1]
+        else:
+            self.active = self.cmd
+        cmd = self.active if time.time() - self.cmd_t < CMD_TIMEOUT / self.speed else (0.0, 0.0)
         a = 1 - math.exp(-dt / TAU)
         self.vel[0] += a * (cmd[0] - self.vel[0])
         self.vel[1] += a * (cmd[1] - self.vel[1])
         v, w = self.vel
         yaw = self.d.qpos[self.qyaw]
         self.fork_cmd += max(min(self.fork_goal - self.fork_cmd, self.fork_speed * dt), -self.fork_speed * dt)
-        self.d.ctrl[:] = (v * math.cos(yaw), v * math.sin(yaw), w, self.fork_cmd)
+        g, b = self.stress["GAIN_DIFF"], WHEEL_BASE
+        vl, vr = (v - w * b / 2) * (1 - g / 2), (v + w * b / 2) * (1 + g / 2)
+        v2, w2 = ((vl + vr) / 2, (vr - vl) / b) if g else (v, w)
+        self.d.ctrl[:] = (v2 * math.cos(yaw), v2 * math.sin(yaw), w2, self.fork_cmd)
         mujoco.mj_step(self.m, self.d)
         # odometry: the measured motion (so a blocked robot does not count) with a scale error
         vx, vy, wz = (self.d.qvel[i] for i in self.vadr)
         vf = vx * math.cos(yaw) + vy * math.sin(yaw)
         sv, sw = 1 + (ODOM_SCALE_V - 1) * self.noise, 1 + (ODOM_SCALE_W - 1) * self.noise
+        if abs(w2 - w) < GYRO_SWITCH:              # the encoders report what they were told to do
+            vf, wz = vf - (v2 - v), wz - (w2 - w)
         self.odom[0] += vf * sv * math.cos(self.odom[2]) * dt
         self.odom[1] += vf * sv * math.sin(self.odom[2]) * dt
-        self.odom[2] = wrap(self.odom[2] + wz * sw * dt)
+        self.odom[2] = wrap(self.odom[2] + (wz * sw + math.radians(self.stress["GYRO_BIAS"])) * dt)
 
     def check_walls(self):
         """Robot (or a box it carries) touching a wall."""
@@ -204,6 +232,9 @@ class MjSim(Node):
                               self.lidar_groups, 1, -1, hit)
             ranges[i] = r if r >= 0 else math.inf
         ranges += self.rng.normal(0.0, 1.0, SCAN_N) * self.noise * (0.004 + 0.003 * np.where(np.isfinite(ranges), ranges, 0))
+        if self.stress["LIDAR_JUNK"]:
+            junk = self.stress_rng.random(SCAN_N) < self.stress["LIDAR_JUNK"]
+            ranges[junk] = self.stress_rng.uniform(SCAN_MIN, 1.5, junk.sum())
         ranges[(ranges < SCAN_MIN) | (ranges > SCAN_MAX)] = math.inf
         ok = np.isfinite(ranges)
         th = yaw + LIDAR_YAW + self.scan_angles[ok]
@@ -395,9 +426,15 @@ def main():
     ap.add_argument("--plan-layout", help="layout the robot believes, if different from the real one")
     ap.add_argument("--speed", type=float, default=1.0, help="run faster than real time (run_v1.sh SPEED=)")
     ap.add_argument("--truth-csv", help="log the true pose next to the MCL pose")
+    ap.add_argument("--start", nargs=3, type=float, metavar=("X", "Y", "DEG"), help="where the car is put down")
     a = ap.parse_args()
     rclpy.init()
     sim = MjSim(a.layout, a.noise, a.seed, a.plan_layout, a.speed)
+    if a.start:
+        sim.d.qpos[sim.qx], sim.d.qpos[sim.qy], sim.d.qpos[sim.qyaw] = a.start[0], a.start[1], math.radians(a.start[2])
+        mujoco.mj_forward(sim.m, sim.d)
+    if any(sim.stress.values()):
+        print("STRESS: " + "  ".join(f"{k}={v:g}" for k, v in sim.stress.items() if v), flush=True)
     cam_r = None if a.no_image else mujoco.Renderer(sim.m, 240, 320)
     rec = Recorder(sim, a.video) if a.video else None
     viewer = None

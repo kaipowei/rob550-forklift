@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Event 3 layout editor v3</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: #111; background: #f4f4f4; display: flex; height: 100vh; }
+  #left { flex: 1; min-width: 0; overflow: auto; padding: 10px; }
+  #zoom { margin-bottom: 6px; }
+  button.on { background: #0057d9; color: #fff; }
+  #right { width: 340px; overflow: auto; padding: 14px; background: #fff; border-left: 1px solid #ccc; }
+  canvas { background: #ddd; cursor: default; display: block; }
+  h3 { margin: 14px 0 6px; font-size: 15px; }
+  button { font: inherit; padding: 4px 10px; margin: 2px; cursor: pointer; }
+  #hint { background: #fff3c4; border: 1px solid #e0c24a; padding: 8px; border-radius: 4px; }
+  .g { color: #137a2b; } .r { color: #b3261e; }
+  li { margin: 4px 0; }
+  input[type=number] { width: 80px; font: inherit; }
+  #msg { color: #b3261e; min-height: 1.4em; }
+  #steps { padding-left: 20px; margin: 6px 0; color: #777; }
+  #steps li.now { color: #000; font-weight: 700; background: #fff3c4; }
+  .skip { color: #888; text-decoration: line-through; }
+</style>
+</head>
+<body>
+<div id="left"><div id="zoom">Map size: <button id="zoomOut">&minus;</button> <button id="zoomFit">Fit</button> <button id="zoomIn">+</button></div><canvas id="cv" width="800" height="700"></canvas></div>
+<div id="right">
+  <ol id="steps">
+    <li>Open the map (.yaml + .pgm).</li>
+    <li>Add the boxes and drag them to where they are.</li>
+    <li>Optional: add virtual walls.</li>
+    <li>Set the start spot of the car.</li>
+    <li>Pick order: automatic, or set it. Untick a pair to skip it.</li>
+    <li>Download the layout.</li>
+  </ol>
+  <div id="hint"></div>
+  <h3>1. Open the map</h3>
+  <input type="file" id="files" multiple accept=".yaml,.pgm">
+  <div>Select the map <b>.yaml and .pgm</b> together. To edit an old layout, select its .yaml too.</div>
+  <div id="msg"></div>
+
+  <h3>2. Add boxes</h3>
+  <div>Pair:
+    <select id="pair"><option value="1">1-2</option><option value="3">3-4</option>
+      <option value="5">5-6</option><option value="7">7-8</option></select>
+    <button id="addG" class="g">+ Green</button><button id="addR" class="r">+ Red</button>
+  </div>
+  <div id="sel"></div>
+
+  <h3>3. Virtual walls (optional)</h3>
+  <button id="addW">+ Virtual wall</button>
+  <div>Draw one at a wall end or post that the car passes on a long straight drive, or where it touched in a rehearsal.
+    Click the tip, then click about 12 cm out, toward the side to block. <b>Only run v6 uses them.</b></div>
+  <ul id="walls"></ul>
+
+  <h3>4. Start spot</h3>
+  <button id="setS">Set start</button> <span id="startText"></span>
+  <div>Where the car stands when the run starts. Press <b>Set start</b>, then on the map <b>press on the spot and drag
+    toward where the front points</b>. Later: drag the car to move it, drag its blue dot to turn it.</div>
+
+  <h3>5. Pick order</h3>
+  <div><b id="mode"></b> <button id="auto">Back to automatic</button></div>
+  <ol id="order"></ol>
+
+  <h3>6. Save</h3>
+  <button id="save">Download layout</button>
+  <div id="after"></div>
+</div>
+
+<script>
+"use strict";
+const BOX = 0.10;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+let map = null;            // {name, res, ox, oy, w, h, img (canvas)}
+let boxes = [];            // {color, pair, x, y, yaw (deg)}
+let order = [];            // pair numbers, pick order
+let start = [0, 0, 0];       // x, y, heading (deg)
+let startMode = false;
+let ordered = false;         // false = the planner picks the order (no "order" line)
+let skip = new Set();      // pair numbers not to run
+let walls = [];            // virtual walls [x1, y1, x2, y2] (map)
+let wallMode = false, wallStart = null, saved = false;
+let sel = -1, drag = null, scale = 1;
+let W = 800, H = 700, zoom = 1;    // map size on screen (CSS px)
+let carSel = false, hover = null;  // the start car is selected; mouse position while "Set start" is on
+
+// ---------------------------------------------------------------- files
+function parsePGM(buf) {
+  const a = new Uint8Array(buf);
+  let i = 0; const head = [];
+  const space = c => c === 9 || c === 10 || c === 13 || c === 32;
+  while (head.length < 4) {
+    while (space(a[i])) i++;
+    if (a[i] === 35) { while (a[i] !== 10) i++; continue; }
+    let j = i; while (!space(a[j])) j++;
+    head.push(String.fromCharCode(...a.slice(i, j))); i = j;
+  }
+  if (head[0] !== "P5") throw new Error("not a binary (P5) pgm");
+  const w = +head[1], h = +head[2], data = a.slice(i + 1, i + 1 + w * h);
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const img = c.getContext("2d").createImageData(w, h);
+  for (let k = 0; k < w * h; k++) {
+    img.data.set([data[k], data[k], data[k], 255], 4 * k);
+  }
+  c.getContext("2d").putImageData(img, 0, 0);
+  return { w, h, img: c };
+}
+
+function parseLayout(text) {
+  const out = [];
+  const re = /\{color:\s*(green|red),\s*pair:\s*(\d),\s*x:\s*([-\d.]+),\s*y:\s*([-\d.]+),\s*yaw_deg:\s*([-\d.]+)\}/g;
+  for (const m of text.matchAll(re)) {
+    out.push({ color: m[1], pair: +m[2], x: +m[3], y: +m[4], yaw: +m[5] });
+  }
+  const o = text.match(/^order:\s*\[([^\]]*)\]/m), s = text.match(/^start:\s*\[([^\]]*)\]/m);
+  const w = text.match(/^virtual_walls:\s*(\[.*\])\s*$/m);
+  const k = text.match(/^skip:\s*\[([^\]]*)\]/m);
+  return { boxes: out, walls: w ? JSON.parse(w[1]) : [], hasOrder: !!o, order: o ? o[1].split(",").map(Number).filter(Boolean) : [],
+           skip: k ? k[1].split(",").map(Number).filter(Boolean) : null,
+           start: s ? s[1].split(",").map(Number) : [0, 0] };
+}
+
+async function openFiles(files) {
+  $("msg").textContent = "";
+  try {
+    let meta = null, metaName = "", pgm = null, layout = null;
+    for (const f of files) {
+      if (f.name.endsWith(".pgm")) { pgm = { name: f.name, ...parsePGM(await f.arrayBuffer()) }; continue; }
+      const text = await f.text();
+      if (/^boxes:/m.test(text)) { layout = parseLayout(text); continue; }
+      const res = text.match(/^resolution:\s*([\d.]+)/m), org = text.match(/^origin:\s*\[([^\]]*)\]/m);
+      const image = text.match(/^image:\s*(\S+)/m);
+      if (res && org && image) {
+        const [ox, oy] = org[1].split(",").map(Number);
+        meta = { res: +res[1], ox, oy, image: image[1].split("/").pop() }; metaName = f.name;
+      }
+    }
+    if (meta && pgm) {
+      if (pgm.name !== meta.image) throw new Error(`the yaml wants ${meta.image}, you opened ${pgm.name}`);
+      map = { ...meta, name: metaName, w: pgm.w, h: pgm.h, img: pgm.img };
+      zoom = 1; fit();
+    } else if (!map) {
+      throw new Error("select BOTH the map .yaml and .pgm");
+    }
+    if (layout) {
+      boxes = layout.boxes; order = layout.order; walls = layout.walls; sel = -1;
+      start = [layout.start[0], layout.start[1], layout.start[2] || 0];
+      ordered = layout.hasOrder;
+      // older files have no "skip" line: a pair missing from "order" was skipped
+      skip = new Set(layout.skip || (layout.hasOrder ? pairsReady().filter(p => !order.includes(p)) : []));
+    }
+  } catch (e) {
+    $("msg").textContent = e.message;
+  }
+  refresh();
+}
+
+// ---------------------------------------------------------------- geometry
+const toPx = (x, y) => [(x - map.ox) / map.res * scale, (map.h - (y - map.oy) / map.res) * scale];
+const toMap = (px, py) => [px / scale * map.res + map.ox, (map.h - py / scale) * map.res + map.oy];
+const boxPx = () => BOX / map.res * scale;
+
+function handlePx(b) {
+  const [px, py] = toPx(b.x, b.y), a = b.yaw * Math.PI / 180, d = boxPx() * 1.6;
+  return [px + d * Math.cos(a), py - d * Math.sin(a)];
+}
+
+// the map fills the left side of the window; called again whenever that side changes size
+function fit() {
+  if (!map) return;
+  const L = $("left"), base = Math.max(1, Math.min((L.offsetWidth - 24) / map.w, (L.offsetHeight - 70) / map.h));
+  scale = base * zoom; W = map.w * scale; H = map.h * scale;
+  const dpr = window.devicePixelRatio || 1;          // sharp text on a high resolution screen
+  cv.width = W * dpr; cv.height = H * dpr;
+  cv.style.width = W + "px"; cv.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+const pxPerM = () => scale / map.res;
+const carHandlePx = () => {
+  const [px, py] = toPx(start[0], start[1]), a = start[2] * Math.PI / 180, d = 0.22 * pxPerM();
+  return [px + d * Math.cos(a), py - d * Math.sin(a)];
+};
+
+// a filled label, centered on x, y
+function pill(text, x, y, color, edge, alpha = 1) {       // alpha: the background only
+  ctx.font = "bold 15px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const w = ctx.measureText(text).width + 12;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color; ctx.strokeStyle = edge || "#fff"; ctx.lineWidth = edge ? 3 : 2;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - 11, w, 22, 6); ctx.fill(); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#fff"; ctx.fillText(text, x, y + 1);
+}
+
+// the car seen from above: body, two forks, front arrow (x, y = screen)
+function drawCar(x, y, deg, alpha) {
+  const k = pxPerM();
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y); ctx.rotate(-deg * Math.PI / 180);
+  ctx.fillStyle = "rgba(0, 87, 217, .25)"; ctx.strokeStyle = "#0057d9"; ctx.lineWidth = 2;
+  ctx.fillRect(-.12 * k, -.095 * k, .18 * k, .19 * k); ctx.strokeRect(-.12 * k, -.095 * k, .18 * k, .19 * k);
+  ctx.lineWidth = 4;
+  for (const f of [-.045, .045]) { ctx.beginPath(); ctx.moveTo(.06 * k, f * k); ctx.lineTo(.14 * k, f * k); ctx.stroke(); }
+  ctx.fillStyle = "#0057d9";                                       // arrow: the front
+  ctx.beginPath(); ctx.moveTo(.05 * k, 0); ctx.lineTo(-.03 * k, -.05 * k); ctx.lineTo(-.03 * k, .05 * k); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, 3, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  if (!map) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(map.img, 0, 0, W, H);
+  ctx.strokeStyle = "#8a2be2"; ctx.fillStyle = "#8a2be2"; ctx.lineWidth = 4;
+  walls.forEach((w, i) => {
+    const [ax, ay] = toPx(w[0], w[1]), [bx, by] = toPx(w[2], w[3]);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    pill(`W${i + 1}`, bx + 22, by, "#8a2be2");
+  });
+  if (wallStart) { const [ax, ay] = toPx(...wallStart); ctx.beginPath(); ctx.arc(ax, ay, 5, 0, 7); ctx.fill(); }
+
+  const [sx, sy] = toPx(start[0], start[1]), [hx0, hy0] = carHandlePx();
+  drawCar(sx, sy, start[2], 1);
+  ctx.strokeStyle = "#0057d9"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx0, hy0); ctx.stroke();
+  ctx.fillStyle = carSel ? "#ff7a00" : "#0057d9";
+  ctx.beginPath(); ctx.arc(hx0, hy0, 8, 0, 7); ctx.fill();
+  pill(`START ${start[2]}\u00b0`, sx, sy + .14 * pxPerM() + 14, "#0057d9", carSel ? "#ff7a00" : null);
+  if (startMode && hover && !drag) drawCar(hover[0], hover[1], start[2], .5);
+
+  const s = boxPx();
+  boxes.forEach((b, i) => {
+    const [px, py] = toPx(b.x, b.y), color = b.color === "green" ? "#1a9c39" : "#c9302c";
+    ctx.save(); ctx.translate(px, py); ctx.rotate(-b.yaw * Math.PI / 180);
+    ctx.fillStyle = color; ctx.globalAlpha = .75; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.globalAlpha = 1;
+    ctx.strokeStyle = i === sel ? "#0057d9" : "#000"; ctx.lineWidth = i === sel ? 3 : 1;
+    ctx.strokeRect(-s / 2, -s / 2, s, s);
+    ctx.strokeStyle = "#ffd400"; ctx.lineWidth = Math.max(4, s / 8);   // the two slot faces
+    for (const side of [1, -1]) {
+      ctx.beginPath(); ctx.moveTo(side * s / 2, -s / 3); ctx.lineTo(side * s / 2, s / 3); ctx.stroke();
+    }
+    ctx.restore();
+  });
+  boxes.forEach((b, i) => {                                            // labels: see-through
+    const [px, py] = toPx(b.x, b.y), n = running().indexOf(b.pair);
+    const order_no = ordered && b.color === "green" && n >= 0 ? `  #${n + 1}` : "";
+    pill(b.color[0].toUpperCase() + b.pair + order_no, px, py - s * .75 - 12,
+         b.color === "green" ? "#0d6e24" : "#a01f1b", i === sel ? "#0057d9" : null, .65);
+  });
+  if (boxes[sel]) {                                                    // rotate dot on top of the labels
+    const [px, py] = toPx(boxes[sel].x, boxes[sel].y), [hx, hy] = handlePx(boxes[sel]);
+    ctx.strokeStyle = "#0057d9"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.fillStyle = "#0057d9"; ctx.beginPath(); ctx.arc(hx, hy, 7, 0, 7); ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------- panel
+function pairsReady() {
+  const has = (c, p) => boxes.some(b => b.color === c && b.pair === p);
+  return [1, 3, 5, 7].filter(p => has("green", p) && has("red", p));
+}
+
+const running = () => order.filter(p => !skip.has(p));
+
+function refresh() {
+  const ready = pairsReady();
+  order = order.filter(p => ready.includes(p)).concat(ready.filter(p => !order.includes(p)));
+  const lonely = boxes.filter(b => !ready.includes(b.pair)).map(b => `${b.color} ${b.pair}-${b.pair + 1}`);
+  const step = !map ? 0 : !ready.length ? 1 : saved ? 5 : 3;
+  [...$("steps").children].forEach((li, i) => li.className = i === step || (step === 3 && (i === 2 || i === 4)) ? "now" : "");
+  $("hint").textContent = !map ? "Choose the map .yaml and .pgm (both at once)."
+    : wallMode ? (wallStart ? "Click the END of the wall (about 12 cm from the start). Esc = cancel."
+                            : "Click the START of the wall, at the tip to avoid. Esc = cancel.")
+    : startMode ? "Press on the START spot and DRAG toward the front of the car, then let go. Esc = cancel."
+    : carSel ? "Start car selected: drag it to move, drag the dot or Q / E to turn (Shift = 1 deg)."
+    : !ready.length ? "Pick a pair number, press + Green and + Red, drag each box into place."
+    : "Drag = move. Blue dot or Q / E = rotate (Shift = 1 deg). Delete = remove. Yellow sides = fork slots. "
+      + "Set the start spot, then Download.";
+  $("startText").textContent = `x ${start[0]}, y ${start[1]}, ${start[2]} deg`;
+  $("mode").textContent = ordered ? "Order: yours (top first)" : "Order: automatic (up / down to set your own)";
+  $("auto").disabled = !ordered;
+  $("order").innerHTML = "";
+  order.forEach((p, i) => {
+    const li = document.createElement("li");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = !skip.has(p); cb.title = "untick = skip this pair";
+    cb.onchange = () => { cb.checked ? skip.delete(p) : skip.add(p); saved = false; refresh(); };
+    const text = document.createElement("span");
+    text.textContent = ` green ${p}-${p + 1} onto red ${p}-${p + 1} `;
+    if (skip.has(p)) text.className = "skip";
+    li.append(cb, text);
+    for (const [label, to] of [["up", i - 1], ["down", i + 1]]) {
+      const bt = document.createElement("button");
+      bt.textContent = label; bt.disabled = to < 0 || to >= order.length;
+      bt.onclick = () => { [order[i], order[to]] = [order[to], order[i]]; ordered = true; saved = false; refresh(); };
+      li.append(bt);
+    }
+    $("order").append(li);
+  });
+  if (lonely.length) {
+    const li = document.createElement("div");
+    li.className = "r"; li.textContent = "No partner yet (not run): " + lonely.join(", ");
+    $("order").append(li);
+  }
+  $("walls").innerHTML = "";
+  walls.forEach((w, i) => {
+    const li = document.createElement("li");
+    li.textContent = `W${i + 1}: ${(Math.hypot(w[2] - w[0], w[3] - w[1]) * 100).toFixed(0)} cm `;
+    const bt = document.createElement("button");
+    bt.textContent = "delete"; bt.onclick = () => { walls.splice(i, 1); saved = false; refresh(); };
+    li.append(bt); $("walls").append(li);
+  });
+  $("save").disabled = !map || !running().length;
+  $("setS").className = startMode ? "on" : "";
+  cv.style.cursor = startMode || wallMode ? "crosshair" : "default";
+  showSelected();
+  draw();
+}
+
+function showSelected() {
+  const b = boxes[sel];
+  if (!b) { $("sel").innerHTML = ""; return; }
+  $("sel").innerHTML = `<p><b class="${b.color[0]}">${b.color} ${b.pair}-${b.pair + 1}</b>
+    <button id="del">delete</button><br>
+    x <input type="number" step="0.01" id="fx" value="${b.x.toFixed(3)}">
+    y <input type="number" step="0.01" id="fy" value="${b.y.toFixed(3)}"><br>
+    angle <input type="number" step="5" id="fa" value="${b.yaw.toFixed(1)}"> deg</p>`;
+  $("del").onclick = remove;
+  for (const [id, key] of [["fx", "x"], ["fy", "y"], ["fa", "yaw"]]) {
+    $(id).onchange = e => { b[key] = +e.target.value; saved = false; refresh(); };
+  }
+}
+
+function add(color) {
+  if (!map) { $("msg").textContent = "open the map first"; return; }
+  const pair = +$("pair").value;
+  const old = boxes.findIndex(b => b.color === color && b.pair === pair);
+  if (old >= 0) { sel = old; $("msg").textContent = `${color} ${pair}-${pair + 1} is already on the map`; refresh(); return; }
+  $("msg").textContent = "";
+  const [x, y] = toMap(W / 2 + (boxes.length - 3) * boxPx() * 1.3, H / 2);
+  boxes.push({ color, pair, x, y, yaw: 0 });
+  sel = boxes.length - 1; saved = false; carSel = false;
+  refresh();
+}
+
+function remove() {
+  if (sel < 0) return;
+  boxes.splice(sel, 1); sel = -1; saved = false; refresh();
+}
+
+const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;
+
+// ---------------------------------------------------------------- mouse / keys
+const mouse = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+function aimAt(mx, my) {                     // turn the start car toward the mouse
+  const [px, py] = toPx(start[0], start[1]);
+  if (Math.hypot(mx - px, my - py) > 10) start[2] = Math.round(Math.atan2(py - my, mx - px) * 180 / Math.PI);
+}
+const near = (mx, my, [x, y], r) => Math.hypot(mx - x, my - y) < r;
+
+cv.onmousedown = e => {
+  if (!map) return;
+  e.preventDefault();
+  const [mx, my] = mouse(e);
+  if (startMode) {                            // press = the spot, drag = the heading
+    const p = toMap(mx, my).map(v => +v.toFixed(3));
+    start = [p[0], p[1], start[2]];
+    drag = { aim: true, placing: true }; carSel = true; saved = false;
+    refresh(); return;
+  }
+  if (wallMode) {
+    const p = toMap(mx, my);
+    if (!wallStart) wallStart = p;
+    else { walls.push([...wallStart, ...p].map(v => +v.toFixed(3))); wallStart = null; wallMode = false; saved = false; }
+    refresh(); return;
+  }
+  if (near(mx, my, carHandlePx(), 12)) { drag = { aim: true }; carSel = true; sel = -1; refresh(); return; }
+  if (boxes[sel] && near(mx, my, handlePx(boxes[sel]), 12)) { drag = { turn: true }; return; }
+  sel = boxes.findIndex(b => near(mx, my, toPx(b.x, b.y), boxPx() * .8));
+  carSel = sel < 0 && near(mx, my, toPx(start[0], start[1]), Math.max(14, .12 * pxPerM()));
+  if (sel >= 0 || carSel) {
+    const [px, py] = carSel ? toPx(start[0], start[1]) : toPx(boxes[sel].x, boxes[sel].y);
+    drag = { dx: px - mx, dy: py - my, car: carSel };
+  }
+  refresh();
+};
+window.onmousemove = e => {
+  if (!map) return;
+  const [mx, my] = mouse(e);
+  if (!drag) {
+    if (startMode) { hover = [mx, my]; draw(); }
+    return;
+  }
+  if (drag.aim) aimAt(mx, my);
+  else if (drag.car) start = [...toMap(mx + drag.dx, my + drag.dy).map(v => +v.toFixed(3)), start[2]];
+  else if (boxes[sel]) {
+    const b = boxes[sel];
+    if (drag.turn) {
+      const [px, py] = toPx(b.x, b.y);
+      b.yaw = Math.round(Math.atan2(py - my, mx - px) * 180 / Math.PI);
+    } else {
+      [b.x, b.y] = toMap(mx + drag.dx, my + drag.dy);
+    }
+    showSelected();
+  }
+  $("startText").textContent = `x ${start[0]}, y ${start[1]}, ${start[2]} deg`;
+  draw();
+};
+window.onmouseup = () => {
+  if (!drag) return;
+  if (drag.placing) { startMode = false; hover = null; }
+  drag = null; saved = false; refresh();
+};
+window.onkeydown = e => {
+  if (e.key === "Escape") { wallMode = false; wallStart = null; startMode = false; hover = null; refresh(); return; }
+  if (e.target.tagName === "INPUT" || !(carSel || boxes[sel])) return;
+  const k = e.key.toLowerCase(), b = boxes[sel];
+  const turn = (k === "q" ? 1 : -1) * (e.shiftKey ? 1 : 5);
+  const move = { arrowup: [0, .01], arrowdown: [0, -.01], arrowleft: [-.01, 0], arrowright: [.01, 0] }[k];
+  if (k === "q" || k === "e") {
+    if (carSel) start[2] = wrap(start[2] + turn); else b.yaw = wrap(b.yaw + turn);
+  } else if (!carSel && (k === "delete" || k === "backspace")) { remove(); return; }
+  else if (move) {
+    if (carSel) start = [+(start[0] + move[0]).toFixed(3), +(start[1] + move[1]).toFixed(3), start[2]];
+    else { b.x += move[0]; b.y += move[1]; }
+    e.preventDefault();
+  } else return;
+  saved = false; refresh();
+};
+
+// ---------------------------------------------------------------- save
+function layoutText() {
+  const f = v => +v.toFixed(3);
+  const skipped = pairsReady().filter(p => skip.has(p));
+  return [`# Event 3 layout, made with layout_editor_v3.html. MAP frame of ${map.name}.`,
+          `map: ${map.name}`, `box_size: ${BOX}`, `start: [${start.join(", ")}]`,
+          ...(ordered ? [`order: [${running().join(", ")}]`] : []),
+          ...(skipped.length ? [`skip: [${skipped.join(", ")}]`] : []),
+          ...(walls.length ? [`virtual_walls: ${JSON.stringify(walls)}`] : []), "boxes:",
+          ...boxes.map(b => `  - {color: ${b.color}, pair: ${b.pair}, x: ${f(b.x)}, y: ${f(b.y)}, yaw_deg: ${f(b.yaw)}}`),
+          ""].join("\n");
+}
+
+$("save").onclick = () => {
+  const name = "layout_" + map.name.replace(/\.yaml$/, "") + ".yaml";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([layoutText()], { type: "text/yaml" }));
+  a.download = name; a.click();
+  URL.revokeObjectURL(a.href);
+  saved = true; refresh();
+  $("after").innerHTML = window.PRELOAD
+    ? `Saved <b>${name}</b> to Downloads. <b>Next: go back to the terminal and press Enter.</b>`
+    : `Saved <b>${name}</b> to Downloads. Next: move it next to ${map.name} (maps/ folder), then copy it to the car:
+       <pre style="white-space:pre-wrap">scp maps/${name} mbot@CAR_IP:event3/maps/</pre>`;
+};
+
+$("files").onchange = e => openFiles(e.target.files);
+$("addG").onclick = () => add("green");
+$("addR").onclick = () => add("red");
+$("addW").onclick = () => {
+  if (!map) { $("msg").textContent = "open the map first"; return; }
+  wallMode = true; wallStart = null; startMode = false; sel = -1; carSel = false; refresh();
+};
+$("setS").onclick = () => {
+  if (!map) { $("msg").textContent = "open the map first"; return; }
+  startMode = true; hover = null; wallMode = false; sel = -1; carSel = false; refresh();
+};
+$("auto").onclick = () => { ordered = false; order = []; saved = false; refresh(); };
+$("zoomIn").onclick = () => { zoom *= 1.25; fit(); };
+$("zoomOut").onclick = () => { zoom /= 1.25; fit(); };
+$("zoomFit").onclick = () => { zoom = 1; fit(); };
+new ResizeObserver(() => requestAnimationFrame(fit)).observe($("left"));
+refresh();
+/*PRELOAD*/
+if (window.PRELOAD) {                       // set by event3_laptop_v1.py: {file name: base64}
+  openFiles(Object.entries(window.PRELOAD).map(([n, b]) => new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], n)));
+}
+</script>
+</body>
+</html>

@@ -194,8 +194,8 @@ def step_fork(state):
 
 
 def step_map(state):
-    say("DO FIRST: put the car on the START spot, facing the start direction.",
-        "          The map origin is this spot: you will need it again in step 6.",
+    say("DO FIRST: put the car on the mapping spot, facing forward.",
+        "          This spot is the map origin (0 0). The run can start somewhere else.",
         "Then HOLD w / a / s / d (or arrows) to drive. Drive slowly past every wall.",
         "Come back to the start spot, then press m to save.")
     if not go():
@@ -298,7 +298,8 @@ def step_pose(state):
         return False
     start = yaml.safe_load(open(state["layout"])).get("start", [0.0, 0.0])
     default = f"{start[0]} {start[1]} {start[2] if len(start) > 2 else 0}"
-    say("DO FIRST: put the car on the START spot (where the map was started), do not touch it after.",
+    say("DO FIRST: put the car on the run START spot (blue mark on the web page), front along the blue line.",
+        "          Do not touch it after.",
         f"Enter = use '{default}' (x  y  heading in degrees), or type three numbers.")
     text = ask("x y deg, Enter, or b")
     if text.lower() == "b":

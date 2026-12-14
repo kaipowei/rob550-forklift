@@ -116,7 +116,7 @@ def main():
                 print(f"{name} trial {k}: stacked {row['ok']}  {row['stacked']}  time {row['time_s'] or '-'} s  "
                       f"wall contact {row['wall_s'] or '-'} s  {row['stop']}", flush=True)
 
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(max(1, min(a.jobs, 6)))]
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(max(1, min(a.jobs, 10)))]
     for t in threads:
         t.start()
         time.sleep(2)

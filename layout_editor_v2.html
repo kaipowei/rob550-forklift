@@ -28,7 +28,8 @@
     <li>Open the map (.yaml + .pgm).</li>
     <li>Add the boxes and drag them to where they are.</li>
     <li>Optional: add virtual walls.</li>
-    <li>Set the pick order. Untick a pair to skip it.</li>
+    <li>Set the start spot of the car.</li>
+    <li>Pick order: automatic, or set it. Untick a pair to skip it.</li>
     <li>Download the layout.</li>
   </ol>
   <div id="hint"></div>
@@ -51,10 +52,15 @@
     Click the tip, then click about 12 cm out, toward the side to block. <b>Only run v6 uses them.</b></div>
   <ul id="walls"></ul>
 
-  <h3>4. Pick order</h3>
+  <h3>4. Start spot</h3>
+  <button id="setS">Set start</button> <span id="startText"></span>
+  <div>Where the car stands when the run starts. Click the spot, then click where its front points.</div>
+
+  <h3>5. Pick order</h3>
+  <div><b id="mode"></b> <button id="auto">Back to automatic</button></div>
   <ol id="order"></ol>
 
-  <h3>5. Save</h3>
+  <h3>6. Save</h3>
   <button id="save">Download layout</button>
   <div id="after"></div>
 </div>
@@ -67,7 +73,9 @@ const $ = id => document.getElementById(id);
 let map = null;            // {name, res, ox, oy, w, h, img (canvas)}
 let boxes = [];            // {color, pair, x, y, yaw (deg)}
 let order = [];            // pair numbers, pick order
-let start = [0, 0];
+let start = [0, 0, 0];       // x, y, heading (deg)
+let startMode = false, startAt = null;
+let ordered = false;         // false = the planner picks the order (no "order" line)
 let skip = new Set();      // pair numbers not to run
 let walls = [];            // virtual walls [x1, y1, x2, y2] (map)
 let wallMode = false, wallStart = null, saved = false;
@@ -103,7 +111,9 @@ function parseLayout(text) {
   }
   const o = text.match(/^order:\s*\[([^\]]*)\]/m), s = text.match(/^start:\s*\[([^\]]*)\]/m);
   const w = text.match(/^virtual_walls:\s*(\[.*\])\s*$/m);
+  const k = text.match(/^skip:\s*\[([^\]]*)\]/m);
   return { boxes: out, walls: w ? JSON.parse(w[1]) : [], hasOrder: !!o, order: o ? o[1].split(",").map(Number).filter(Boolean) : [],
+           skip: k ? k[1].split(",").map(Number).filter(Boolean) : null,
            start: s ? s[1].split(",").map(Number) : [0, 0] };
 }
 
@@ -131,9 +141,11 @@ async function openFiles(files) {
       throw new Error("select BOTH the map .yaml and .pgm");
     }
     if (layout) {
-      boxes = layout.boxes; order = layout.order; start = layout.start; walls = layout.walls; sel = -1;
-      // pairs on the map but not in a saved "order" line are skipped pairs
-      skip = new Set(layout.hasOrder ? pairsReady().filter(p => !order.includes(p)) : []);
+      boxes = layout.boxes; order = layout.order; walls = layout.walls; sel = -1;
+      start = [layout.start[0], layout.start[1], layout.start[2] || 0];
+      ordered = layout.hasOrder;
+      // older files have no "skip" line: a pair missing from "order" was skipped
+      skip = new Set(layout.skip || (layout.hasOrder ? pairsReady().filter(p => !order.includes(p)) : []));
     }
   } catch (e) {
     $("msg").textContent = e.message;
@@ -156,7 +168,9 @@ function draw() {
   if (!map) return;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(map.img, 0, 0, cv.width, cv.height);
-  const [sx, sy] = toPx(start[0], start[1]);
+  const [sx, sy] = toPx(start[0], start[1]), h = start[2] * Math.PI / 180;
+  ctx.strokeStyle = "#0057d9"; ctx.lineWidth = 3;                  // front of the car
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 24 * Math.cos(h), sy - 24 * Math.sin(h)); ctx.stroke();
   ctx.fillStyle = "#0057d9"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.beginPath(); ctx.arc(sx, sy, 5, 0, 7); ctx.fill(); ctx.fillText("START", sx, sy + 14);
   ctx.strokeStyle = "#8a2be2"; ctx.fillStyle = "#8a2be2"; ctx.lineWidth = 4;
@@ -180,7 +194,7 @@ function draw() {
     ctx.restore();
     const n = order.filter(p => !skip.has(p)).indexOf(b.pair);
     ctx.fillStyle = "#fff"; ctx.fillText(b.color[0].toUpperCase() + b.pair, px, py);
-    if (b.color === "green" && n >= 0) { ctx.fillStyle = "#000"; ctx.fillText(`#${n + 1}`, px, py - s * .9); }
+    if (ordered && b.color === "green" && n >= 0) { ctx.fillStyle = "#000"; ctx.fillText(`#${n + 1}`, px, py - s * .9); }
     if (i === sel) {
       const [hx, hy] = handlePx(b);
       ctx.strokeStyle = "#0057d9"; ctx.lineWidth = 2;
@@ -202,14 +216,19 @@ function refresh() {
   const ready = pairsReady();
   order = order.filter(p => ready.includes(p)).concat(ready.filter(p => !order.includes(p)));
   const lonely = boxes.filter(b => !ready.includes(b.pair)).map(b => `${b.color} ${b.pair}-${b.pair + 1}`);
-  const step = !map ? 0 : !ready.length ? 1 : saved ? 4 : 3;
-  [...$("steps").children].forEach((li, i) => li.className = i === step || (step === 3 && i === 2) ? "now" : "");
+  const step = !map ? 0 : !ready.length ? 1 : saved ? 5 : 3;
+  [...$("steps").children].forEach((li, i) => li.className = i === step || (step === 3 && (i === 2 || i === 4)) ? "now" : "");
   $("hint").textContent = !map ? "Choose the map .yaml and .pgm (both at once)."
     : wallMode ? (wallStart ? "Click the END of the wall (about 12 cm from the start). Esc = cancel."
                             : "Click the START of the wall, at the tip to avoid. Esc = cancel.")
+    : startMode ? (startAt ? "Click where the FRONT of the car points. Esc = cancel."
+                           : "Click the START spot of the car. Esc = cancel.")
     : !ready.length ? "Pick a pair number, press + Green and + Red, drag each box into place."
     : "Drag = move. Blue dot or Q / E = rotate (Shift = 1 deg). Delete = remove. Yellow sides = fork slots. "
-      + "Put the safe and near pairs first, then Download.";
+      + "Set the start spot, then Download.";
+  $("startText").textContent = `x ${start[0]}, y ${start[1]}, ${start[2]} deg`;
+  $("mode").textContent = ordered ? "Order: yours (top first)" : "Order: automatic (up / down to set your own)";
+  $("auto").disabled = !ordered;
   $("order").innerHTML = "";
   order.forEach((p, i) => {
     const li = document.createElement("li");
@@ -223,7 +242,7 @@ function refresh() {
     for (const [label, to] of [["up", i - 1], ["down", i + 1]]) {
       const bt = document.createElement("button");
       bt.textContent = label; bt.disabled = to < 0 || to >= order.length;
-      bt.onclick = () => { [order[i], order[to]] = [order[to], order[i]]; saved = false; refresh(); };
+      bt.onclick = () => { [order[i], order[to]] = [order[to], order[i]]; ordered = true; saved = false; refresh(); };
       li.append(bt);
     }
     $("order").append(li);
@@ -285,6 +304,15 @@ const mouse = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r
 cv.onmousedown = e => {
   if (!map) return;
   const [mx, my] = mouse(e);
+  if (startMode) {
+    const p = toMap(mx, my).map(v => +v.toFixed(3));
+    if (!startAt) startAt = p;
+    else {
+      start = [...startAt, Math.round(Math.atan2(p[1] - startAt[1], p[0] - startAt[0]) * 180 / Math.PI)];
+      startAt = null; startMode = false; saved = false;
+    }
+    refresh(); return;
+  }
   if (wallMode) {
     const p = toMap(mx, my);
     if (!wallStart) wallStart = p;
@@ -315,7 +343,7 @@ window.onmousemove = e => {
 };
 window.onmouseup = () => { if (drag) { saved = false; } drag = null; };
 window.onkeydown = e => {
-  if (e.key === "Escape") { wallMode = false; wallStart = null; refresh(); return; }
+  if (e.key === "Escape") { wallMode = false; wallStart = null; startMode = false; startAt = null; refresh(); return; }
   if (!boxes[sel] || e.target.tagName === "INPUT") return;
   const k = e.key.toLowerCase();
   if (k === "q" || k === "e") { boxes[sel].yaw = wrap(boxes[sel].yaw + (k === "q" ? 1 : -1) * (e.shiftKey ? 1 : 5)); }
@@ -330,8 +358,11 @@ window.onkeydown = e => {
 // ---------------------------------------------------------------- save
 function layoutText() {
   const f = v => +v.toFixed(3);
+  const skipped = pairsReady().filter(p => skip.has(p));
   return [`# Event 3 layout, made with layout_editor_v2.html. MAP frame of ${map.name}.`,
-          `map: ${map.name}`, `box_size: ${BOX}`, `start: [${start.join(", ")}]`, `order: [${running().join(", ")}]`,
+          `map: ${map.name}`, `box_size: ${BOX}`, `start: [${start.join(", ")}]`,
+          ...(ordered ? [`order: [${running().join(", ")}]`] : []),
+          ...(skipped.length ? [`skip: [${skipped.join(", ")}]`] : []),
           ...(walls.length ? [`virtual_walls: ${JSON.stringify(walls)}`] : []), "boxes:",
           ...boxes.map(b => `  - {color: ${b.color}, pair: ${b.pair}, x: ${f(b.x)}, y: ${f(b.y)}, yaw_deg: ${f(b.yaw)}}`),
           ""].join("\n");
@@ -355,8 +386,13 @@ $("addG").onclick = () => add("green");
 $("addR").onclick = () => add("red");
 $("addW").onclick = () => {
   if (!map) { $("msg").textContent = "open the map first"; return; }
-  wallMode = true; wallStart = null; sel = -1; refresh();
+  wallMode = true; wallStart = null; startMode = false; sel = -1; refresh();
 };
+$("setS").onclick = () => {
+  if (!map) { $("msg").textContent = "open the map first"; return; }
+  startMode = true; startAt = null; wallMode = false; sel = -1; refresh();
+};
+$("auto").onclick = () => { ordered = false; order = []; saved = false; refresh(); };
 refresh();
 /*PRELOAD*/
 if (window.PRELOAD) {                       // set by event3_laptop_v1.py: {file name: base64}

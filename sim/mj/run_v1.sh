@@ -37,6 +37,7 @@ trap cleanup EXIT
 start() { local log=$1; shift; setsid "$@" > "$LOGS/$log" 2>&1 < /dev/null & PIDS+=($!); }
 
 ARGS=("${TRUTH:-$LAYOUT}" --plan-layout "$LAYOUT" --noise "${NOISE:-1.0}" --seed "${SEED:-1}" --speed "$SPEED" --truth-csv "$LOGS/truth.csv")
+[ -n "${SPAWN:-}" ] && ARGS+=(--start $SPAWN)     # SPAWN="x y deg": where the car is put down
 [ "${HEADLESS:-0}" = 1 ] && ARGS+=(--headless)
 [ -n "${VIDEO:-}" ] && ARGS+=(--video "$(realpath -m "$VIDEO")")
 start sim.log "$PY" "$HERE/mj_sim_v1.py" "${ARGS[@]}"

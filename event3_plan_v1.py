@@ -110,6 +110,7 @@ class Layout:
         self.size = float(d.get("box_size", 0.10))
         self.start = tuple(d.get("start", (0.0, 0.0))[:2])
         self.order = [int(p) for p in d.get("order") or []]   # green pair numbers, in pick order
+        self.skip = [int(p) for p in d.get("skip") or []]     # pairs left out of the automatic order
         self.boxes = {}
         for item in d["boxes"]:
             b = Box(item)
@@ -297,7 +298,7 @@ def plan_order(lay, start=None, pairs=None):
         return cache[gone]
 
     best, errors = None, []
-    for order in [tuple(pairs)] if pairs else itertools.permutations(have):
+    for order in [tuple(pairs)] if pairs else itertools.permutations([p for p in have if p not in lay.skip]):
         pos, steps, total, gone = start, [], 0.0, frozenset()
         for p in order:
             after = gone | {f"G{p}"}                      # this green box is on the forks
