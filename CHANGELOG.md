@@ -51,3 +51,6 @@ event3_run_v3.py | GOOD (sim), UNTESTED (robot) | GOTO only faster: --v 0.20 (wa
 event3_run_v4.py | UNTESTED | fork servo communication errors never stop the run: resend the same move up to 3 times, then warn and go on | robot run 2026-12-13: 'read 132 failed 5 times' while lifting crate 5 stopped the run (Kaipo: ignore, check the fork before the match)
 maps/event3_layout_v3_1.yaml | DATA | correct 550 rule: green pair k onto red pair k; green 3-4 at the old tag 5 spot, pairs 3->4, 7->8 | 'odd pick / even place by tag' paired 5 with 4 (wrong: 5 is box 5-6)
 event3_run_v4.py | FIX | fork_go called itself (the fork_to -> fork_go replace also hit its own body): infinite recursion | robot: 'maximum recursion depth exceeded' at the first fork move
+goto_test_v2.py | GOOD (sim) | wait_map(): wait up to 10 s for TF map -> base_footprint instead of a fixed 1 s (init waits after sending the start pose) | robot: "map does not exist" right after a working init (TF discovery took > 1 s)
+event3_run_v4.py | FIX | start uses goto_test_v2.wait_map instead of a fixed 1 s | same
+maps/event3_layout_v4.yaml | DATA | top-left room crate is now green 3/4 (tag 3), same place as green 5 in v3; pairs 3->4, 7->8 (rules: green k/k+1 onto red k/k+1) | robot: tag 5 not visible (crate changed by Kaipo)

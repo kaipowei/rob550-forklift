@@ -53,6 +53,7 @@ import rclpy
 import stack_test_v10_1 as st
 from stack_test_v10_1 import Abort, out, wrap
 from goto_test_v1 import Nav
+from goto_test_v2 import wait_map
 
 FORK_RESENDS = 3       # v4: fork move attempts on a servo communication error, then ignore it
 
@@ -263,7 +264,7 @@ def main():
             if time.time() - t0 > 20:
                 raise Abort("no /odom or /map_plan after 20 s")
             time.sleep(0.1)
-        time.sleep(1.0)
+        wait_map(r)                                 # v4: was a fixed 1 s (too short sometimes)
         mx, my, myaw = r.map_pose()
         out(f"start ({mx:.3f}, {my:.3f}, {math.degrees(myaw):.0f} deg), pairs {pairs}. Logs: {out_dir}")
         input("Enter = run everything (Ctrl+C = stop) ")
