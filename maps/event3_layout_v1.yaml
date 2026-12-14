@@ -1,0 +1,18 @@
+# Event 3 layout v1 (2026-12-13), MAP frame of event3_slam_v1.yaml (slam_toolbox, 1 cm).
+# Source: Kaipo drew the crates and approach arrows on the SLAM map image; centers converted from his
+# drawing (about +-2 cm). yaw_deg = direction the tag faces (out of the fork slots), map frame.
+# Rule: odd tag = pick (green), even tag = place (red). pairs = [pick, place] in run order.
+map: event3_slam_v1.yaml
+crate_size: 0.10
+crates:
+  - {tag: 5, x: -0.153, y: 1.613, yaw_deg: 45}     # top-left room, on the post, 45 deg
+  - {tag: 7, x: -0.166, y: 0.420, yaw_deg: 45}     # second room from the bottom, on the post, 45 deg
+  - {tag: 8, x: 1.476, y: 2.195, yaw_deg: -90}     # open area, against the top wall
+  - {tag: 4, x: 2.058, y: 1.701, yaw_deg: 180}     # open area, against the right wall
+pairs:
+  - [5, 8]
+  - [7, 4]
+# entry pose = tag face + entry_d along the tag direction, robot facing the tag (robot center, m).
+# Chosen so the entry has >= 0.21 m clearance on the SLAM map + crates (A* inflation is 0.20 m):
+# room of 7 only has 0.21 m at 0.30 and less farther out.
+entry_d: {5: 0.30, 7: 0.28, 8: 0.45, 4: 0.45}

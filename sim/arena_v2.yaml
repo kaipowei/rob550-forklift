@@ -1,0 +1,68 @@
+meta:
+  description: ROB550 Event 3 warehouse arena for sim2d and the hand-made map (v2)
+  source: competition page figure, scaled with the real panel length (user measured 2026-12-12)
+  units: m (every length), deg (every angle)
+  frame: 'origin = center of the bottom-left post, x = right, y = up (as in the figure)'
+
+grid:
+  pitch: 0.605          # post center to post center = 0.50 panel + 0.105 post (user measured)
+  post_size: 0.105      # square post, user measured
+  post_height: 0.255    # user measured
+  wall_thickness: 0.005 # v2: user measured 2026-12-13 (walls and posts are the same 0.5 cm panel)
+  panel_thickness: 0.005  # v2: posts are boxes made of the same panel; the lidar only sees the outside, so posts are drawn solid
+
+# posts and walls use grid indices [i, j]; position = [i * pitch, j * pitch]
+posts:
+  - [0, 0]
+  - [1, 0]
+  - [2, 0]
+  - [3, 0]
+  - [4, 0]
+  - [0, 4]
+  - [1, 4]
+  - [2, 4]
+  - [3, 4]
+  - [4, 4]
+  - [0, 1]
+  - [0, 2]
+  - [0, 3]
+  - [4, 1]
+  - [4, 2]
+  - [4, 3]
+  - [1, 1]
+  - [1, 2]
+  - [1, 3]
+  - [2, 1]
+  - [2, 2]
+  - [2, 3]
+
+walls:
+  - [[0, 0], [4, 0]]    # bottom
+  - [[0, 4], [4, 4]]    # top
+  - [[0, 0], [0, 4]]    # left
+  - [[4, 0], [4, 4]]    # right
+  - [[2, 1], [2, 4]]    # middle wall
+  - [[0, 1], [1, 1]]    # left stubs
+  - [[0, 2], [1, 2]]
+  - [[0, 3], [1, 3]]
+
+start:
+  box: [[0.15, 0.20], [0.60, 0.36]]   # START area from the figure (estimate)
+  robot_pose: [0.375, 0.28, 90.0]     # x, y, yaw_deg: ASSUMPTION (facing up)
+
+crates:
+  size: 0.10
+  # yaw_deg = direction of the fork slots (box local x). Green values are read from the figure arrows (estimate).
+  # Red slot direction is not shown in the figure, so yaw 0 is a placeholder.
+  # pair = matching ID pair (1-2, 3-4, 5-6, 7-8), not known yet.
+  # v2: positions below are STILL the figure estimates from v1. Replace with tape measurements
+  #     (center x, y from the bottom-left post center; yaw = slot direction) and set tag: <id>.
+  list:
+    - {name: G1, color: green, x: 0.192, y: 2.221, yaw_deg: -45.0, pair: null}
+    - {name: G2, color: green, x: 0.341, y: 2.016, yaw_deg: 45.0, pair: null}
+    - {name: G3, color: green, x: 0.242, y: 1.502, yaw_deg: 0.0, pair: null}
+    - {name: G4, color: green, x: 0.199, y: 1.031, yaw_deg: -45.0, pair: null}
+    - {name: R1, color: red, x: 1.452, y: 2.175, yaw_deg: 0.0, pair: null}
+    - {name: R2, color: red, x: 2.181, y: 2.175, yaw_deg: 0.0, pair: null}
+    - {name: R3, color: red, x: 1.333, y: 1.508, yaw_deg: 0.0, pair: null}
+    - {name: R4, color: red, x: 2.304, y: 1.508, yaw_deg: 0.0, pair: null}

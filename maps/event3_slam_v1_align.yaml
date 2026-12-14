@@ -1,0 +1,59 @@
+slam_map: event3_slam_v1.yaml
+arena: arena_v2.yaml
+arena_to_map:
+  x: -0.1511
+  y: -0.3306
+  yaw_deg: 3.761
+scores:
+  mean_dist_hand_to_slam_cm: 3.26
+  hand_points_within_3cm: 0.555
+  slam_occupied_within_3cm_of_hand: 0.403
+crates_in_map:
+- name: G1
+  tag: null
+  color: green
+  x: -0.1052
+  y: 1.8982
+  yaw_deg: -41.24
+- name: G2
+  tag: null
+  color: green
+  x: 0.0569
+  y: 1.7035
+  yaw_deg: 48.76
+- name: G3
+  tag: null
+  color: green
+  x: -0.0082
+  y: 1.1841
+  yaw_deg: 3.76
+- name: G4
+  tag: null
+  color: green
+  x: -0.0202
+  y: 0.7113
+  yaw_deg: -41.24
+- name: R1
+  tag: null
+  color: red
+  x: 1.1551
+  y: 1.935
+  yaw_deg: 3.76
+- name: R2
+  tag: null
+  color: red
+  x: 1.8825
+  y: 1.9828
+  yaw_deg: 3.76
+- name: R3
+  tag: null
+  color: red
+  x: 1.0801
+  y: 1.2616
+  yaw_deg: 3.76
+- name: R4
+  tag: null
+  color: red
+  x: 2.049
+  y: 1.3253
+  yaw_deg: 3.76
