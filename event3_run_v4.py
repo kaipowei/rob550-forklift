@@ -62,7 +62,7 @@ def fork_go(fork, name, label):
     The same goal is sent again (safe to repeat); after FORK_RESENDS tries we go on anyway."""
     for k in range(FORK_RESENDS):
         try:
-            return fork_go(fork, name, label)
+            return st.fork_to(fork, name, label)
         except RuntimeError as e:
             if "failed" not in str(e):          # not a communication error (e.g. stuck, not calibrated)
                 raise
