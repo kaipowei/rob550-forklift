@@ -1,0 +1,19 @@
+# Event 3 layout v3 (2026-12-13), MAP frame of event3_slam_v1.yaml.
+# v3: crates 4, 7, 8 from the camera (tag face in map, last align round, robot run 23:22-23:25, event3_run_v2 log
+#     "face in map"); crate center = face - 0.05 m along the normal. Crate 5: ESTIMATE, moved 0.105 m deeper
+#     along its normal (camera D was 41 cm twice at an entry planned at 30 cm); check its "face in map" next run.
+# v2: red tags 4 and 8 swapped. v1: drawn by Kaipo on the SLAM map image.
+# yaw_deg = direction the tag faces (out of the fork slots), map frame.
+# Rule: odd tag = pick (green), even tag = place (red). pairs = [pick, place] in run order.
+map: event3_slam_v1.yaml
+crate_size: 0.10
+crates:
+  - {tag: 5, x: -0.227, y: 1.539, yaw_deg: 45}       # top-left room, ESTIMATE (see above)
+  - {tag: 7, x: -0.203, y: 0.389, yaw_deg: 43.5}     # camera
+  - {tag: 4, x: 1.486, y: 2.185, yaw_deg: -94.6}     # camera, top wall
+  - {tag: 8, x: 2.108, y: 1.671, yaw_deg: -170.2}    # camera, right wall (turned 10 deg)
+pairs:
+  - [5, 4]
+  - [7, 8]
+# entry pose = tag face + entry_d along the tag direction, robot facing the tag (robot center, m).
+entry_d: {5: 0.30, 7: 0.28, 4: 0.45, 8: 0.45}
