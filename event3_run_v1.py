@@ -73,6 +73,8 @@ class Layout:
 class Run(Nav):
     def __init__(self, out_dir):
         super().__init__(out_dir)
+        self.d_stage = 0.30                         # stack_test --d-stage default (main() sets these there)
+        self.slant = math.radians(30.0)             # stack_test --slant default
         self.occ_pts = None
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.n.create_subscription(OccupancyGrid, "/map_plan", self._on_map, qos)
