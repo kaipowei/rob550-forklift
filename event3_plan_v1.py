@@ -2,7 +2,7 @@
 """
 event3_plan_v1.py - Event 3 planning only (no ROS, no motion): boxes on the map -> faces, entry poses, order.
 
-    python3 event3_plan_v1.py maps/event3_layout_v5.yaml                  # best order (shortest total path)
+    python3 event3_plan_v1.py maps/event3_layout_v5.yaml                  # layout "order", else shortest path
     python3 event3_plan_v1.py maps/event3_layout_v5.yaml --pairs 7 3      # this order (green box pair numbers)
     python3 event3_plan_v1.py maps/event3_layout_v5.yaml --start 0.1 0.2  # path starts here (default: layout / 0 0)
 
@@ -20,7 +20,8 @@ Rules used here:
   entry        robot center d m in front of the face, facing it. d = the largest of ENTRY_DS with
                >= ENTRY_CLEAR to every obstacle and a free straight line in to the insert distance
   reachable    same rules as mbot_nav A*: no unknown / occupied cells, >= INFLATION to obstacles
-  order        all orders of the pairs; faces chosen pair by pair (shortest path); shortest total wins
+  order        --pairs, else "order: [7, 3]" in the layout, else all orders and the shortest total wins.
+               Faces are chosen pair by pair (shortest path). A green box already picked is no obstacle.
 """
 import argparse
 import heapq
@@ -108,6 +109,7 @@ class Layout:
         d = yaml.safe_load(open(path))
         self.size = float(d.get("box_size", 0.10))
         self.start = tuple(d.get("start", (0.0, 0.0))[:2])
+        self.order = [int(p) for p in d.get("order") or []]   # green pair numbers, in pick order
         self.boxes = {}
         for item in d["boxes"]:
             b = Box(item)
@@ -115,14 +117,17 @@ class Layout:
                 raise ValueError(f"two boxes {b.color} {b.pair}")
             self.boxes[b.name] = b
         occ, free, self.res, self.ox, self.oy = load_map(os.path.join(os.path.dirname(os.path.abspath(path)), d["map"]))
-        cells = {n: self._box_cells(b, occ.shape) for n, b in self.boxes.items()}
-        self.occ = occ.copy()
-        for c in cells.values():
-            self.occ |= c
-        self.free = free & ~self.occ
-        # obstacle points (x, y) without each box, for the straight line into that box
-        self.points = self._points(self.occ)
-        self.points_without = {n: self._points(self.occ & ~c) for n, c in cells.items()}
+        self.cells = {n: self._box_cells(b, occ.shape) for n, b in self.boxes.items()}
+        self.slam_occ, self.slam_free = occ, free
+        self.occ, self.free = self.grid()
+
+    def grid(self, gone=()):
+        """(occupied, free) = SLAM map + every box except the names in gone (already picked up)."""
+        occ = self.slam_occ.copy()
+        for name, c in self.cells.items():
+            if name not in gone:
+                occ |= c
+        return occ, self.slam_free & ~occ
 
     def _box_cells(self, b, shape):
         j, i = np.indices(shape)
@@ -150,37 +155,39 @@ class Layout:
         j, i = int((y - self.oy) // self.res), int((x - self.ox) // self.res)
         return (j, i) if 0 <= j < self.occ.shape[0] and 0 <= i < self.occ.shape[1] else None
 
-    def entry(self, name, side, tag):
+    def entry(self, name, side, tag, gone=()):
         """Entry for this face with the largest usable d, else (None, reason)."""
+        occ, free = self.grid(gone)
+        points, points_in = self._points(occ), self._points(occ & ~self.cells[name])
         b = self.boxes[name]
         fx, fy, nx, ny = b.face(side)
         why = []
         for d in ENTRY_DS:
             p = np.array([[fx + d * nx, fy + d * ny]])
             c = self.cell(*p[0])
-            clear = float(self._dist(p, self.points)[0])
-            if c is None or not self.free[c]:
+            clear = float(self._dist(p, points)[0])
+            if c is None or not free[c]:
                 why.append(f"d {d:.2f} outside the free map")
                 continue
             if clear < ENTRY_CLEAR:
                 why.append(f"d {d:.2f} clearance {clear:.3f}")
                 continue
             line = np.array([[fx + s * nx, fy + s * ny] for s in np.arange(D_END, d, 0.01)])
-            gap = float(self._dist(line, self.points_without[name]).min())
+            gap = float(self._dist(line, points_in).min())
             if gap < LINE_CLEAR:
                 why.append(f"d {d:.2f} line in {gap:.3f}")
                 continue
             return Entry(b, side, tag, d, clear), ""
         return None, "; ".join(why)
 
-    def entries(self, name):
+    def entries(self, name, gone=()):
         """Usable entries of a box: green = slot faces only (pick), red = any face (place)."""
         b = self.boxes[name]
         good, bad = [], []
         for side, tag, slot in b.faces():
             if b.color == "green" and not slot:
                 continue
-            e, why = self.entry(name, side, tag)
+            e, why = self.entry(name, side, tag, gone)
             if e:
                 good.append(e)
             else:
@@ -192,16 +199,17 @@ class Layout:
 class Paths:
     """A* path lengths (Dijkstra, 8 neighbours) from a point, with the mbot_nav inflation rule."""
 
-    def __init__(self, lay):
+    def __init__(self, lay, gone=()):
         self.lay = lay
+        occ, free = lay.grid(gone)
         r = int(math.ceil(INFLATION / lay.res))
-        near = np.zeros(lay.occ.shape, bool)              # cells closer than INFLATION to an obstacle
-        padded = np.pad(lay.occ, r)
+        near = np.zeros(occ.shape, bool)                  # cells closer than INFLATION to an obstacle
+        padded = np.pad(occ, r)
         for dj in range(-r, r + 1):
             for di in range(-r, r + 1):
                 if math.hypot(dj, di) * lay.res < INFLATION:
-                    near |= padded[r + dj:r + dj + lay.occ.shape[0], r + di:r + di + lay.occ.shape[1]]
-        ok = lay.free & ~near
+                    near |= padded[r + dj:r + dj + occ.shape[0], r + di:r + di + occ.shape[1]]
+        ok = free & ~near
         k = PATH_STEP
         h, w = ok.shape[0] // k * k, ok.shape[1] // k * k
         self.ok = ok[:h, :w].reshape(h // k, k, w // k, k).any(axis=(1, 3))
@@ -266,36 +274,50 @@ def write_work_maps(layout_path, base):
 # ---------------------------------------------------------------- order
 def plan_order(lay, start=None, pairs=None):
     """-> (steps [(pick Entry, place Entry, path m)], total m, rejected face messages).
-    pairs: green pair numbers in the wanted order; None = best order of all green + red pairs in the layout."""
+    pairs: green pair numbers in pick order; None = the layout's order; neither = best order."""
     start = start or lay.start
+    pairs = list(pairs or lay.order)
     have = [p for p in PAIRS if f"G{p}" in lay.boxes and f"R{p}" in lay.boxes]
-    for p in pairs or []:
+    for p in pairs:
         if p not in have:
             raise ValueError(f"pair {p}: the layout needs both a green and a red box {p}")
     if not (pairs or have):
         raise ValueError("no green + red pair in the layout")
-    picks, places, bad = {}, {}, []
-    for p in pairs or have:
-        picks[p], b1 = lay.entries(f"G{p}")
-        places[p], b2 = lay.entries(f"R{p}")
-        bad += b1 + b2
-        for name, good in ((f"G{p}", picks[p]), (f"R{p}", places[p])):
-            if not good:
-                raise ValueError(f"box {name}: no usable face\n  " + "\n  ".join(b1 + b2))
-    paths = Paths(lay)
-    best = None
+    bad, cache = [], {}
+
+    def usable(name, gone):
+        if (name, gone) not in cache:
+            cache[name, gone], why = lay.entries(name, gone)
+            bad.extend(m for m in why if m not in bad)
+        return cache[name, gone]
+
+    def paths(gone):
+        if gone not in cache:
+            cache[gone] = Paths(lay, gone)
+        return cache[gone]
+
+    best, errors = None, []
     for order in [tuple(pairs)] if pairs else itertools.permutations(have):
-        pos, steps, total = start, [], 0.0
+        pos, steps, total, gone = start, [], 0.0, frozenset()
         for p in order:
-            length, i, j = min((paths.length(pos, (g.x, g.y)) + paths.length((g.x, g.y), (r.x, r.y)), i, j)
-                               for i, g in enumerate(picks[p]) for j, r in enumerate(places[p]))
-            steps.append((picks[p][i], places[p][j], length))
-            total += length
-            pos = (places[p][j].x, places[p][j].y)
-        if best is None or total < best[1]:
-            best = (steps, total)
-    if math.isinf(best[1]):
-        raise ValueError("no A* path for at least one step (start position? a box blocks a door?)")
+            after = gone | {f"G{p}"}                      # this green box is on the forks
+            picks, places = usable(f"G{p}", gone), usable(f"R{p}", after)
+            if not picks or not places:
+                name = f"G{p}" if not picks else f"R{p}"
+                errors.append(f"box {name}: no usable face\n  " + "\n  ".join(m for m in bad if m.startswith(name)))
+                break
+            length, i, j = min((paths(gone).length(pos, (g.x, g.y)) + paths(after).length((g.x, g.y), (r.x, r.y)), i, j)
+                               for i, g in enumerate(picks) for j, r in enumerate(places))
+            if math.isinf(length):
+                errors.append(f"no A* path for pair {p} (start position? a box blocks a door?)")
+                break
+            steps.append((picks[i], places[j], length))
+            total, gone, pos = total + length, after, (places[j].x, places[j].y)
+        else:
+            if best is None or total < best[1]:
+                best = (steps, total)
+    if best is None:
+        raise ValueError(errors[0])
     return best[0], best[1], bad
 
 

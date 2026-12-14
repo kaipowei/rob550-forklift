@@ -266,7 +266,7 @@ def step_run(state):
             return None
     say("DO FIRST: hands and feet out of the field. The car AND the fork will move.",
         "Ctrl+C stops the car at any time.",
-        "Pairs: Enter = automatic order. Or green pair numbers, e.g. 7 3")
+        "Enter = the pick order saved in the layout. Or type green pair numbers, e.g. 7 3")
     text = ask("pairs, Enter, or b")
     if text.lower() == "b":
         return None

@@ -8,6 +8,8 @@ Driving, exit and fork handling are inherited from event3_run_v4 (Run, fork_go).
   - at every entry, BEFORE moving in: measure the tag once and compare with the layout. Farther than
     --max-diff (default 0.20 m) = stop (two boxes carry the same tag numbers)
   - tag not visible: prints which tags the camera does see
+  - pick order: --pairs, else "order" in the layout. After a pick the box is removed from /map_plan,
+    so navigation_node can plan through where it stood
 
     python3 event3_run_v5.py maps/event3_layout_v5.yaml                 # real robot
     python3 event3_run_v5.py maps/event3_layout_v5.yaml --pairs 7 3     # this order
@@ -25,7 +27,9 @@ import time
 
 import numpy as np
 import rclpy
+from rclpy.qos import QoSProfile, DurabilityPolicy
 from rclpy.time import Time
+from nav_msgs.msg import OccupancyGrid
 
 import event3_plan_v1 as plan
 import event3_run_v4 as v4
@@ -35,12 +39,24 @@ from goto_test_v2 import wait_map
 
 
 class Run(v4.Run):
-    def drop_box(self, box):
-        """The box is on the forks: remove its cells (+ 3 cm) from the obstacles used by exit_back."""
-        c, s = math.cos(box.yaw), math.sin(box.yaw)
-        dx, dy = self.occ_pts[:, 0] - box.x, self.occ_pts[:, 1] - box.y
-        half = 0.05 + 0.03
-        self.dropped |= (np.abs(dx * c + dy * s) < half) & (np.abs(-dx * s + dy * c) < half)
+    def __init__(self, out_dir):
+        super().__init__(out_dir)
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.map_pub = self.n.create_publisher(OccupancyGrid, "/map_plan", qos)
+
+    def publish_map(self, lay, gone):
+        """Send navigation_node (and our own exit check) the A* map without the boxes in gone."""
+        occ, free = lay.grid(gone)
+        m = OccupancyGrid()
+        m.header.frame_id = "map"
+        m.header.stamp = self.n.get_clock().now().to_msg()
+        m.info.resolution = lay.res
+        m.info.height, m.info.width = occ.shape
+        m.info.origin.position.x, m.info.origin.position.y = lay.ox, lay.oy
+        m.info.origin.orientation.w = 1.0
+        m.data = np.where(occ, 100, np.where(free, 0, -1)).astype(np.int8).ravel().tolist()
+        self.map_pub.publish(m)
+        time.sleep(0.5)                              # let it arrive before the next A* request
 
     def seen_tags(self):
         """Tag numbers the camera saw in the last second."""
@@ -135,6 +151,8 @@ def main():
             out(f"        place {red}")
         out(f"total path {total:.2f} m")
         input("Enter = run everything (Ctrl+C = stop) ")
+        gone = set()                                 # green boxes no longer on the floor
+        r.publish_map(lay, gone)
         with open(f"{out_dir}/waypoints.csv", "w", buffering=1) as csv:
             csv.write("k,wx,wy,seg_m,heading_off_deg,mcl_x,mcl_y,mcl_yaw_deg,err_cm,odom_moved_m,time_s\n")
             for n, (g, red, _) in enumerate(steps):
@@ -162,7 +180,8 @@ def main():
                         r.event(f"attach {G}")
                         v4.fork_go(fork, "carry", f"{G} fork")
                 r.event("undock")
-                r.drop_box(g.box)
+                gone.add(G)
+                r.publish_map(lay, gone)
                 r.exit_back(f"{G} exit", otag)
                 r.goto(red.x, red.y, red.yaw, f"{R} goto", a, csv)
                 if a.sim:

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Event 3 layout editor v1</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: #111; background: #f4f4f4; display: flex; height: 100vh; }
+  #left { flex: 1; overflow: auto; padding: 10px; }
+  #right { width: 340px; overflow: auto; padding: 14px; background: #fff; border-left: 1px solid #ccc; }
+  canvas { background: #ddd; cursor: default; display: block; }
+  h3 { margin: 14px 0 6px; font-size: 15px; }
+  button { font: inherit; padding: 4px 10px; margin: 2px; cursor: pointer; }
+  #hint { background: #fff3c4; border: 1px solid #e0c24a; padding: 8px; border-radius: 4px; }
+  .g { color: #137a2b; } .r { color: #b3261e; }
+  li { margin: 4px 0; }
+  input[type=number] { width: 80px; font: inherit; }
+  #msg { color: #b3261e; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<div id="left"><canvas id="cv" width="800" height="700"></canvas></div>
+<div id="right">
+  <div id="hint"></div>
+  <h3>1. Open the map</h3>
+  <input type="file" id="files" multiple accept=".yaml,.pgm">
+  <div>Select the map <b>.yaml and .pgm</b> together. To edit an old layout, select its .yaml too.</div>
+  <div id="msg"></div>
+
+  <h3>2. Add boxes</h3>
+  <div>Pair:
+    <select id="pair"><option value="1">1-2</option><option value="3">3-4</option>
+      <option value="5">5-6</option><option value="7">7-8</option></select>
+    <button id="addG" class="g">+ Green</button><button id="addR" class="r">+ Red</button>
+  </div>
+  <div id="sel"></div>
+
+  <h3>3. Pick order</h3>
+  <ol id="order"></ol>
+
+  <h3>4. Save</h3>
+  <button id="save">Download layout</button>
+  <div id="after"></div>
+</div>
+
+<script>
+"use strict";
+const BOX = 0.10;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+let map = null;            // {name, res, ox, oy, w, h, img (canvas)}
+let boxes = [];            // {color, pair, x, y, yaw (deg)}
+let order = [];            // pair numbers, pick order
+let start = [0, 0];
+let sel = -1, drag = null, scale = 1;
+
+// ---------------------------------------------------------------- files
+function parsePGM(buf) {
+  const a = new Uint8Array(buf);
+  let i = 0; const head = [];
+  const space = c => c === 9 || c === 10 || c === 13 || c === 32;
+  while (head.length < 4) {
+    while (space(a[i])) i++;
+    if (a[i] === 35) { while (a[i] !== 10) i++; continue; }
+    let j = i; while (!space(a[j])) j++;
+    head.push(String.fromCharCode(...a.slice(i, j))); i = j;
+  }
+  if (head[0] !== "P5") throw new Error("not a binary (P5) pgm");
+  const w = +head[1], h = +head[2], data = a.slice(i + 1, i + 1 + w * h);
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const img = c.getContext("2d").createImageData(w, h);
+  for (let k = 0; k < w * h; k++) {
+    img.data.set([data[k], data[k], data[k], 255], 4 * k);
+  }
+  c.getContext("2d").putImageData(img, 0, 0);
+  return { w, h, img: c };
+}
+
+function parseLayout(text) {
+  const out = [];
+  const re = /\{color:\s*(green|red),\s*pair:\s*(\d),\s*x:\s*([-\d.]+),\s*y:\s*([-\d.]+),\s*yaw_deg:\s*([-\d.]+)\}/g;
+  for (const m of text.matchAll(re)) {
+    out.push({ color: m[1], pair: +m[2], x: +m[3], y: +m[4], yaw: +m[5] });
+  }
+  const o = text.match(/^order:\s*\[([^\]]*)\]/m), s = text.match(/^start:\s*\[([^\]]*)\]/m);
+  return { boxes: out, order: o ? o[1].split(",").map(Number).filter(Boolean) : [],
+           start: s ? s[1].split(",").map(Number) : [0, 0] };
+}
+
+async function openFiles(files) {
+  $("msg").textContent = "";
+  try {
+    let meta = null, metaName = "", pgm = null, layout = null;
+    for (const f of files) {
+      if (f.name.endsWith(".pgm")) { pgm = { name: f.name, ...parsePGM(await f.arrayBuffer()) }; continue; }
+      const text = await f.text();
+      if (/^boxes:/m.test(text)) { layout = parseLayout(text); continue; }
+      const res = text.match(/^resolution:\s*([\d.]+)/m), org = text.match(/^origin:\s*\[([^\]]*)\]/m);
+      const image = text.match(/^image:\s*(\S+)/m);
+      if (res && org && image) {
+        const [ox, oy] = org[1].split(",").map(Number);
+        meta = { res: +res[1], ox, oy, image: image[1].split("/").pop() }; metaName = f.name;
+      }
+    }
+    if (meta && pgm) {
+      if (pgm.name !== meta.image) throw new Error(`the yaml wants ${meta.image}, you opened ${pgm.name}`);
+      map = { ...meta, name: metaName, w: pgm.w, h: pgm.h, img: pgm.img };
+      scale = Math.max(1, Math.min((window.innerWidth - 370) / map.w, (window.innerHeight - 24) / map.h));
+      cv.width = map.w * scale; cv.height = map.h * scale;
+    } else if (!map) {
+      throw new Error("select BOTH the map .yaml and .pgm");
+    }
+    if (layout) { boxes = layout.boxes; order = layout.order; start = layout.start; sel = -1; }
+  } catch (e) {
+    $("msg").textContent = e.message;
+  }
+  refresh();
+}
+
+// ---------------------------------------------------------------- geometry
+const toPx = (x, y) => [(x - map.ox) / map.res * scale, (map.h - (y - map.oy) / map.res) * scale];
+const toMap = (px, py) => [px / scale * map.res + map.ox, (map.h - py / scale) * map.res + map.oy];
+const boxPx = () => BOX / map.res * scale;
+
+function handlePx(b) {
+  const [px, py] = toPx(b.x, b.y), a = b.yaw * Math.PI / 180, d = boxPx() * 1.6;
+  return [px + d * Math.cos(a), py - d * Math.sin(a)];
+}
+
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!map) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(map.img, 0, 0, cv.width, cv.height);
+  const [sx, sy] = toPx(start[0], start[1]);
+  ctx.fillStyle = "#0057d9"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.beginPath(); ctx.arc(sx, sy, 5, 0, 7); ctx.fill(); ctx.fillText("START", sx, sy + 14);
+  const s = boxPx();
+  boxes.forEach((b, i) => {
+    const [px, py] = toPx(b.x, b.y), color = b.color === "green" ? "#1a9c39" : "#c9302c";
+    ctx.save(); ctx.translate(px, py); ctx.rotate(-b.yaw * Math.PI / 180);
+    ctx.fillStyle = color; ctx.globalAlpha = .75; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.globalAlpha = 1;
+    ctx.strokeStyle = i === sel ? "#0057d9" : "#000"; ctx.lineWidth = i === sel ? 3 : 1;
+    ctx.strokeRect(-s / 2, -s / 2, s, s);
+    ctx.strokeStyle = "#ffd400"; ctx.lineWidth = 4;                 // the two slot faces
+    for (const side of [1, -1]) {
+      ctx.beginPath(); ctx.moveTo(side * s / 2, -s / 3); ctx.lineTo(side * s / 2, s / 3); ctx.stroke();
+    }
+    ctx.restore();
+    const n = order.indexOf(b.pair);
+    ctx.fillStyle = "#fff"; ctx.fillText(b.color[0].toUpperCase() + b.pair, px, py);
+    if (b.color === "green" && n >= 0) { ctx.fillStyle = "#000"; ctx.fillText(`#${n + 1}`, px, py - s * .9); }
+    if (i === sel) {
+      const [hx, hy] = handlePx(b);
+      ctx.strokeStyle = "#0057d9"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.fillStyle = "#0057d9"; ctx.beginPath(); ctx.arc(hx, hy, 6, 0, 7); ctx.fill();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- panel
+function pairsReady() {
+  const has = (c, p) => boxes.some(b => b.color === c && b.pair === p);
+  return [1, 3, 5, 7].filter(p => has("green", p) && has("red", p));
+}
+
+function refresh() {
+  const ready = pairsReady();
+  order = order.filter(p => ready.includes(p)).concat(ready.filter(p => !order.includes(p)));
+  const lonely = boxes.filter(b => !ready.includes(b.pair)).map(b => `${b.color} ${b.pair}-${b.pair + 1}`);
+  $("hint").textContent = !map ? "STEP 1: open the map (.yaml + .pgm)."
+    : !ready.length ? "STEP 2: add a green and a red box of the same pair, then drag them onto the map."
+    : "Drag = move. Blue dot or Q / E = rotate (Shift = 1 deg). Delete = remove. Yellow sides = fork slots. "
+      + "Then set the pick order and download.";
+  $("order").innerHTML = "";
+  order.forEach((p, i) => {
+    const li = document.createElement("li");
+    li.append(`green ${p}-${p + 1} onto red ${p}-${p + 1} `);
+    for (const [label, to] of [["up", i - 1], ["down", i + 1]]) {
+      const bt = document.createElement("button");
+      bt.textContent = label; bt.disabled = to < 0 || to >= order.length;
+      bt.onclick = () => { [order[i], order[to]] = [order[to], order[i]]; refresh(); };
+      li.append(bt);
+    }
+    $("order").append(li);
+  });
+  if (lonely.length) {
+    const li = document.createElement("div");
+    li.className = "r"; li.textContent = "No partner yet: " + lonely.join(", ");
+    $("order").append(li);
+  }
+  $("save").disabled = !map || !ready.length;
+  showSelected();
+  draw();
+}
+
+function showSelected() {
+  const b = boxes[sel];
+  if (!b) { $("sel").innerHTML = ""; return; }
+  $("sel").innerHTML = `<p><b class="${b.color[0]}">${b.color} ${b.pair}-${b.pair + 1}</b>
+    <button id="del">delete</button><br>
+    x <input type="number" step="0.01" id="fx" value="${b.x.toFixed(3)}">
+    y <input type="number" step="0.01" id="fy" value="${b.y.toFixed(3)}"><br>
+    angle <input type="number" step="5" id="fa" value="${b.yaw.toFixed(1)}"> deg</p>`;
+  $("del").onclick = remove;
+  for (const [id, key] of [["fx", "x"], ["fy", "y"], ["fa", "yaw"]]) {
+    $(id).onchange = e => { b[key] = +e.target.value; refresh(); };
+  }
+}
+
+function add(color) {
+  if (!map) { $("msg").textContent = "open the map first"; return; }
+  const pair = +$("pair").value;
+  const old = boxes.findIndex(b => b.color === color && b.pair === pair);
+  if (old >= 0) { sel = old; $("msg").textContent = `${color} ${pair}-${pair + 1} is already on the map`; refresh(); return; }
+  $("msg").textContent = "";
+  const [x, y] = toMap(cv.width / 2 + boxes.length * 18, cv.height / 2);
+  boxes.push({ color, pair, x, y, yaw: 0 });
+  sel = boxes.length - 1;
+  refresh();
+}
+
+function remove() {
+  if (sel < 0) return;
+  boxes.splice(sel, 1); sel = -1; refresh();
+}
+
+const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;
+
+// ---------------------------------------------------------------- mouse / keys
+const mouse = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+cv.onmousedown = e => {
+  if (!map) return;
+  const [mx, my] = mouse(e);
+  if (boxes[sel]) {
+    const [hx, hy] = handlePx(boxes[sel]);
+    if (Math.hypot(mx - hx, my - hy) < 10) { drag = { turn: true }; return; }
+  }
+  sel = boxes.findIndex(b => { const [px, py] = toPx(b.x, b.y); return Math.hypot(mx - px, my - py) < boxPx() * .8; });
+  if (sel >= 0) {
+    const [px, py] = toPx(boxes[sel].x, boxes[sel].y);
+    drag = { dx: px - mx, dy: py - my };
+  }
+  refresh();
+};
+window.onmousemove = e => {
+  if (!drag || !boxes[sel]) return;
+  const [mx, my] = mouse(e), b = boxes[sel];
+  if (drag.turn) {
+    const [px, py] = toPx(b.x, b.y);
+    b.yaw = Math.round(Math.atan2(py - my, mx - px) * 180 / Math.PI);
+  } else {
+    [b.x, b.y] = toMap(mx + drag.dx, my + drag.dy);
+  }
+  showSelected(); draw();
+};
+window.onmouseup = () => { drag = null; };
+window.onkeydown = e => {
+  if (!boxes[sel] || e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if (k === "q" || k === "e") { boxes[sel].yaw = wrap(boxes[sel].yaw + (k === "q" ? 1 : -1) * (e.shiftKey ? 1 : 5)); }
+  else if (k === "delete" || k === "backspace") { remove(); return; }
+  else if (k.startsWith("arrow")) {
+    const d = { arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] }[k];
+    boxes[sel].x += d[0] * .01; boxes[sel].y += d[1] * .01; e.preventDefault();
+  } else return;
+  refresh();
+};
+
+// ---------------------------------------------------------------- save
+function layoutText() {
+  const f = v => +v.toFixed(3);
+  return [`# Event 3 layout, made with layout_editor_v1.html. MAP frame of ${map.name}.`,
+          `map: ${map.name}`, `box_size: ${BOX}`, `start: [${start.join(", ")}]`, `order: [${order.join(", ")}]`, "boxes:",
+          ...boxes.map(b => `  - {color: ${b.color}, pair: ${b.pair}, x: ${f(b.x)}, y: ${f(b.y)}, yaw_deg: ${f(b.yaw)}}`),
+          ""].join("\n");
+}
+
+$("save").onclick = () => {
+  const name = "layout_" + map.name.replace(/\.yaml$/, "") + ".yaml";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([layoutText()], { type: "text/yaml" }));
+  a.download = name; a.click();
+  URL.revokeObjectURL(a.href);
+  $("after").innerHTML = `Saved <b>${name}</b> to Downloads. It must sit in the same folder as ${map.name} on the car:
+    <pre style="white-space:pre-wrap">scp ~/Downloads/${name} mbot@CAR_IP:event3/maps/</pre>
+    For a map made on the car, then: menu step 4.`;
+};
+
+$("files").onchange = e => openFiles(e.target.files);
+$("addG").onclick = () => add("green");
+$("addR").onclick = () => add("red");
+refresh();
+</script>
+</body>
+</html>
