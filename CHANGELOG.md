@@ -34,3 +34,4 @@ stack_test_v9 | GOOD | (see above) | 2026-12-13: two full runs succeeded (user).
 stack_test_v10 | UNTESTED | faster, constants only: no "tag after" check, SAMPLES 30->15, FORK_SPEED 30->60 mm/s, align V_MAX 0.08->0.12 and W_MAX 0.6->0.9 (insert / back-out stay 0.08 via V_SLOT), stop settle 0.3->0.15 s | speed up the v9 strategy; go back to v9 if v10 misbehaves
 stack_test_v10 | GOOD | (see above) | 2026-12-13: three full runs succeeded (user)
 stack_test_v10_1 | UNTESTED | no start limits: distance (0.60 m) and angle (35 deg) are only logged, not enforced | user: find how far and how turned the start can be (crates sit slanted in corners; v10 refused tag 1 at 78.1 cm, 23.3 deg)
+teleop_v1 | UNTESTED | keyboard remote on /cmd_vel: hold w/s/a/d, adjustable speed / turn speed / linear acceleration, fork keys (car must stand still), run.csv log | watch how the box shakes and find safe speed and acceleration
