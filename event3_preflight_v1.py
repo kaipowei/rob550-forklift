@@ -5,6 +5,7 @@ Run it with the nodes up (menu: Start robot) and the start pose set. Nothing mov
 Exit code 0 = everything OK.
 """
 import argparse
+import importlib
 import subprocess
 import threading
 import time
@@ -19,7 +20,9 @@ from sensor_msgs.msg import LaserScan, CameraInfo
 from tf2_ros import Buffer, TransformListener
 from mbot_interfaces.msg import BatteryADC
 
-import event3_plan_v1 as plan
+import event3_versions_v1 as versions
+
+plan = importlib.import_module(versions.PLANNER)
 
 MIN_BATTERY = 11.0       # V, ASSUMPTION (12 V pack); the value is always printed
 FORK_READS, FORK_MAX_FAIL = 20, 10

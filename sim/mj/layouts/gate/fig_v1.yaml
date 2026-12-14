@@ -1,0 +1,51 @@
+map: ../../../../maps/event3_slam_v1.yaml
+box_size: 0.1
+start:
+- 0.0
+- 0.0
+boxes:
+- color: green
+  pair: 1
+  x: -0.11
+  y: 1.919
+  yaw_deg: -41.2
+- color: green
+  pair: 3
+  x: 0.029
+  y: 1.71
+  yaw_deg: 48.8
+- color: green
+  pair: 5
+  x: -0.087
+  y: 1.161
+  yaw_deg: 3.8
+- color: green
+  pair: 7
+  x: -0.13
+  y: 0.693
+  yaw_deg: -41.2
+- color: red
+  pair: 1
+  x: 1.16
+  y: 2.022
+  yaw_deg: 3.8
+- color: red
+  pair: 3
+  x: 1.912
+  y: 2.03
+  yaw_deg: 3.8
+- color: red
+  pair: 5
+  x: 1.084
+  y: 1.333
+  yaw_deg: 3.8
+- color: red
+  pair: 7
+  x: 2.13
+  y: 1.331
+  yaw_deg: 3.8
+virtual_walls:
+- - 1.017
+  - 0.352
+  - 1.025
+  - 0.232

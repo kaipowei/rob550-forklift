@@ -3,12 +3,13 @@ Fake forklift_v5 for the MuJoCo sim: same Forklift interface, talks to mj_sim_v1
 run_in_sim_v1.py puts it in place of the real driver, which is never imported on the laptop.
 HEIGHTS = the first guess values of the real driver (the robot has its own taught values).
 """
+import os
 import socket
 import time
 
 HEIGHTS = {"bottom": 0.0, "insert": 6.0, "carry": 25.0, "stack": 140.0, "release": 125.0, "top": None}
 TRAVEL_MM = 147.0
-ADDR = ("127.0.0.1", 47800)
+ADDR = ("127.0.0.1", int(os.environ.get("FORK_PORT", 47800)))
 
 
 class Forklift:

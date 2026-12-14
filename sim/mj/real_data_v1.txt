@@ -1,0 +1,58 @@
+# Real robot lines pasted into Claude sessions on 2026-12-13 / 14 (data lines only). Reference for compare_v1.py.
+5 goto     A* 5 waypoints from (0.00, 0.00) to (0.09, 1.86, -135 deg)
+wp  1  target ( 0.520,  0.122)  segment  53.3 cm (heading off  0.6 deg after turn)  arrived ( 0.499,  0.139)  error  2.7 cm  odom moved  53.2 cm   7.9 s
+wp  2  target ( 0.560,  0.822)  segment  67.8 cm (heading off -0.9 deg after turn)  arrived ( 0.553,  0.796)  error  2.7 cm  odom moved  67.7 cm  10.2 s
+wp  3  target ( 0.500,  1.632)  segment  82.8 cm (heading off  0.2 deg after turn)  arrived ( 0.504,  1.621)  error  1.1 cm  odom moved  82.8 cm  10.0 s
+wp  4  target ( 0.090,  1.852)  segment  46.7 cm (heading off  1.4 deg after turn)  arrived ( 0.124,  1.852)  error  3.4 cm  odom moved  46.6 cm   8.2 s
+final turn  2.8 s.  MCL end pose (0.113, 1.862, -134.7 deg)  total 39.1 s
+5 goto     arrived: error 1.9 cm, -0.3 deg (MCL)  39.6 s
+5 align align 1 angle    1.1 deg  lateral    1.5 cm  D  41.6 cm    1.6 s
+5 goto     A* 5 waypoints from (0.00, 0.00) to (0.09, 1.86, -135 deg)
+wp  1  target ( 0.520,  0.122)  segment  53.3 cm (heading off  0.1 deg after turn)  arrived ( 0.483,  0.138)  error  4.1 cm  odom moved  53.3 cm   7.9 s
+wp  2  target ( 0.560,  0.822)  segment  68.1 cm (heading off -0.1 deg after turn)  arrived ( 0.559,  0.793)  error  2.9 cm  odom moved  68.0 cm  10.2 s
+wp  3  target ( 0.500,  1.632)  segment  82.9 cm (heading off  0.5 deg after turn)  arrived ( 0.509,  1.620)  error  1.5 cm  odom moved  82.8 cm  10.1 s
+wp  4  target ( 0.090,  1.852)  segment  47.1 cm (heading off  1.4 deg after turn)  arrived ( 0.128,  1.850)  error  3.8 cm  odom moved  47.0 cm   8.2 s
+final turn  2.8 s.  MCL end pose (0.112, 1.860, -135.3 deg)  total 39.2 s
+5 goto     arrived: error 1.7 cm, 0.3 deg (MCL)  39.8 s
+5 align align 1 angle    1.5 deg  lateral    1.5 cm  D  40.9 cm    1.6 s
+5 align align 2 angle    0.5 deg  lateral    0.4 cm  D  30.2 cm    1.8 s  [aligned]
+wp  4  target ( 1.230,  0.502)  segment  35.3 cm (heading off  2.8 deg after turn)  arrived ( 1.243,  0.476)  error  2.9 cm  odom moved  35.2 cm   7.6 s
+wp  5  target ( 1.470,  1.692)  segment 122.7 cm (heading off  0.4 deg after turn)  arrived ( 1.487,  1.695)  error  1.7 cm  odom moved 122.7 cm  13.6 s
+final turn  1.5 s.  MCL end pose (1.490, 1.706, 89.9 deg)  total 55.6 s
+8 goto     arrived: error 1.8 cm, 0.1 deg (MCL)  56.2 s
+23:22:20 4 align align 1 angle   -9.1 deg  lateral   -6.1 cm  D  46.3 cm    1.7 s
+23:22:27 4 align align 2 angle    4.9 deg  lateral    2.8 cm  D  29.7 cm    1.7 s
+23:22:33 4 align align 3 angle    0.5 deg  lateral   -0.6 cm  D  24.8 cm    1.7 s
+23:22:39 4 align align end angle   -2.1 deg  lateral   -0.2 cm  D  23.9 cm    1.8 s  [aligned]
+23:23:41 7 align align 1 angle   -1.9 deg  lateral   -1.3 cm  D  34.3 cm    2.4 s
+23:23:46 7 align align 2 angle   -3.6 deg  lateral   -1.2 cm  D  30.0 cm    1.7 s
+23:23:52 7 align align 3 angle    0.1 deg  lateral    0.0 cm  D  28.0 cm    1.8 s  [aligned]
+23:24:51 8 align align 1 angle   15.9 deg  lateral   12.8 cm  D  44.8 cm    2.4 s
+23:25:00 8 align align 2 angle   -0.8 deg  lateral   -1.0 cm  D  23.8 cm    1.7 s
+23:25:07 8 align align 3 angle   -1.7 deg  lateral   -0.0 cm  D  24.0 cm    1.6 s  [aligned]
+23:22:39 4 tag      tag 4 face in map (camera + MCL): (1.482, 2.135) normal -94.6 deg;  layout (1.476, 2.145) -90.0 deg;  diff 1.2 cm
+23:23:52 7 tag      tag 7 face in map (camera + MCL): (-0.167, 0.423) normal 43.5 deg;  layout (-0.131, 0.455) 45.0 deg;  diff 4.9 cm
+23:25:07 8 tag      tag 8 face in map (camera + MCL): (2.059, 1.662) normal -170.2 deg;  layout (2.008, 1.701) 180.0 deg;  diff 6.5 cm
+5 goto     A* 6 waypoints from (0.00, 0.00) to (0.02, 1.79, -135 deg)
+wp  1  target ( 0.520,  0.122)  segment  53.3 cm (heading off  1.8 deg after turn)  arrived ( 0.522,  0.158)  error  3.6 cm  odom moved  53.1 cm   5.2 s
+wp  2  target ( 0.560,  0.782)  segment  61.4 cm (heading off -3.6 deg after turn)  arrived ( 0.531,  0.768)  error  3.2 cm  odom moved  61.4 cm   6.8 s
+wp  3  target ( 0.500,  1.632)  segment  86.4 cm (heading off  0.3 deg after turn)  arrived ( 0.510,  1.631)  error  1.0 cm  odom moved  86.3 cm   5.9 s
+wp  4  target ( 0.250,  1.742)  segment  28.4 cm (heading off -0.6 deg after turn)  arrived ( 0.265,  1.735)  error  1.6 cm  odom moved  28.3 cm   5.0 s
+wp  5  target ( 0.020,  1.782)  segment  24.7 cm (heading off  0.3 deg after turn)  arrived ( 0.026,  1.782)  error  0.6 cm  odom moved  24.6 cm   3.8 s
+final turn  2.2 s.  MCL end pose (0.022, 1.783, -134.6 deg)  total 29.1 s
+5 goto     arrived: error 0.4 cm, -0.4 deg (MCL)  29.6 s
+5 align align 1 angle    3.5 deg  lateral    2.6 cm  D  29.0 cm    2.3 s
+5 align align 2 angle    1.6 deg  lateral    0.2 cm  D  24.3 cm    1.8 s  [aligned]
+5 tag      tag 5 face in map (camera + MCL): (-0.180, 1.589) normal 49.0 deg;  layout (-0.192, 1.574) 45.0 deg;  diff 1.9 cm
+00:27:01 3 align align 1 angle   -0.8 deg  lateral   -0.7 cm  D  27.9 cm    1.8 s
+00:27:06 3 align align 2 angle   -0.9 deg  lateral    0.2 cm  D  26.8 cm    1.7 s  [aligned]
+00:28:02 4 align align 1 angle    5.3 deg  lateral    4.1 cm  D  45.4 cm    2.1 s
+00:28:09 4 align align 2 angle   -9.2 deg  lateral   -4.6 cm  D  29.5 cm    1.7 s
+00:28:17 4 align align 3 angle    0.6 deg  lateral    0.8 cm  D  23.9 cm    1.7 s
+00:28:23 4 align align end angle    1.4 deg  lateral    0.1 cm  D  23.9 cm    1.8 s  [aligned]
+00:29:12 7 align align 1 angle   -9.4 deg  lateral   -5.0 cm  D  28.7 cm    2.6 s
+00:29:20 7 align align 2 angle   -0.0 deg  lateral    0.6 cm  D  24.2 cm    1.7 s
+00:29:27 7 align align 3 angle    2.1 deg  lateral    0.4 cm  D  24.1 cm    1.7 s  [aligned]
+00:30:12 8 align align 1 angle   -6.3 deg  lateral   -4.5 cm  D  43.4 cm    1.7 s
+00:30:19 8 align align 2 angle    6.3 deg  lateral    3.6 cm  D  29.8 cm    1.6 s
+00:30:26 8 align align 3 angle    0.7 deg  lateral   -0.3 cm  D  24.0 cm    1.7 s  [aligned]

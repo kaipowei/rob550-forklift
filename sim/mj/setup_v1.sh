@@ -20,4 +20,13 @@ git -C "$LABS" log -1 --oneline
 source /opt/ros/jazzy/setup.bash
 cd "$WS"
 PATH=/usr/bin:$PATH colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3 -DCMAKE_BUILD_TYPE=Release
+# Atman's localization_node (the one the real Event 3 runs use), in its own workspace
+if git -C "$LABS" rev-parse -q --verify origin/atman >/dev/null; then
+    AW=$HOME/rob550_atman_ws
+    mkdir -p "$AW/src"; rm -rf "$AW/src/mbot_slam"
+    git -C "$LABS" archive origin/atman mbot_slam | tar -x -C "$AW/src"
+    source "$WS/install/setup.bash"
+    cd "$AW"
+    PATH=/usr/bin:$PATH colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3 -DCMAKE_BUILD_TYPE=Release
+fi
 echo "setup done"

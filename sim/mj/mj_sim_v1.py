@@ -33,14 +33,15 @@ import world_v1 as world                                        # noqa: E402
 import mujoco                                                   # noqa: E402
 import rclpy                                                    # noqa: E402
 from geometry_msgs.msg import TransformStamped, Twist           # noqa: E402
+from mbot_interfaces.msg import Pose2DArray                     # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Odometry                # noqa: E402
 from rclpy.node import Node                                     # noqa: E402
 from rclpy.qos import QoSProfile, DurabilityPolicy              # noqa: E402
 from sensor_msgs.msg import Image, LaserScan                    # noqa: E402
 from std_msgs.msg import Float32                                # noqa: E402
-from tf2_ros import TransformBroadcaster                        # noqa: E402
+from tf2_ros import Buffer, TransformBroadcaster, TransformListener   # noqa: E402
 
-FORK_PORT = 47800
+FORK_PORT = int(os.environ.get("FORK_PORT", 47800))
 LIDAR_YAW = 3.14            # URDF lidar_joint; mbot_slam's sensor model expects this mounting
 SCAN_N, SCAN_MIN, SCAN_MAX = 360, 0.15, 12.0
 TAU = 0.10                  # wheel speed lag (s), ASSUMPTION
@@ -49,6 +50,10 @@ CAM_HALF_FOV = math.radians(30)
 CAM_MAX_D = 1.2
 CAM_MAX_FACE = math.radians(65)   # tag seen more obliquely than this is not detected
 ODOM_SCALE_V, ODOM_SCALE_W = 1.01, 0.985   # odometry error, ASSUMPTION
+# Error of the measured tag normal vs distance camera -> tag (m). From the real run of 2026-12-14
+# (docs/event3_run_dev_log_v1.md section 4): 0 to 0.6 deg at about 0.23 m, 7 to 9 deg at about 0.39 m.
+# The sign is fixed per box face (random per seed), so averaging frames does not remove it.
+TAG_BIAS_D, TAG_BIAS_DEG = (0.25, 0.38), (0.5, 8.0)
 
 
 def quat_z(yaw):
@@ -60,8 +65,9 @@ def wrap(a):
 
 
 class MjSim(Node):
-    def __init__(self, layout_path, noise, seed):
+    def __init__(self, layout_path, noise, seed, plan_path=None, speed=1.0):
         super().__init__("mj_sim_v1")
+        self.speed = speed                        # sim seconds per wall second
         xml, self.lay = world.build_xml(layout_path)
         self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
@@ -88,7 +94,18 @@ class MjSim(Node):
         self.plan_pub = self.create_publisher(OccupancyGrid, "/map_plan", latched)
         self.tfb = TransformBroadcaster(self)
         self.create_subscription(Twist, "/cmd_vel", self._on_cmd, 10)
+        # what the robot believes (A* map) may differ from where the boxes really are (layout_path)
+        self.plan_lay = world.plan.Layout(plan_path) if plan_path else self.lay
+        self.face_sign = {}
+        self.bias_rng = np.random.default_rng(seed + 1000)
         self._publish_maps(layout_path)
+        self.path, self.scan_world = [], None      # only for drawing
+        self.create_subscription(Pose2DArray, "/waypoints",
+                                 lambda m: setattr(self, "path", [(p.x, p.y) for p in m.poses]), latched)
+        self.buf = Buffer()
+        self.tfl = TransformListener(self.buf, self)
+        self.truth = None                          # csv: true pose next to the MCL pose
+        self.mcl_err = []
 
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp.bind(("127.0.0.1", FORK_PORT))
@@ -121,7 +138,7 @@ class MjSim(Node):
 
     def step(self):
         dt = self.m.opt.timestep
-        cmd = self.cmd if time.time() - self.cmd_t < CMD_TIMEOUT else (0.0, 0.0)
+        cmd = self.cmd if time.time() - self.cmd_t < CMD_TIMEOUT / self.speed else (0.0, 0.0)
         a = 1 - math.exp(-dt / TAU)
         self.vel[0] += a * (cmd[0] - self.vel[0])
         self.vel[1] += a * (cmd[1] - self.vel[1])
@@ -188,6 +205,9 @@ class MjSim(Node):
             ranges[i] = r if r >= 0 else math.inf
         ranges += self.rng.normal(0.0, 1.0, SCAN_N) * self.noise * (0.004 + 0.003 * np.where(np.isfinite(ranges), ranges, 0))
         ranges[(ranges < SCAN_MIN) | (ranges > SCAN_MAX)] = math.inf
+        ok = np.isfinite(ranges)
+        th = yaw + LIDAR_YAW + self.scan_angles[ok]
+        self.scan_world = origin + np.stack([np.cos(th), np.sin(th), np.zeros_like(th)], 1) * ranges[ok][:, None]
         m = LaserScan()
         m.header.stamp, m.header.frame_id = self.stamp(), "lidar_link"
         m.angle_min = -math.pi
@@ -225,12 +245,17 @@ class MjSim(Node):
                     continue
                 if tag not in best or dist < best[tag][0]:
                     dx, dy = p[0] - x, p[1] - y
-                    best[tag] = (dist, c * dx + s * dy, -s * dx + c * dy, c * n[0] + s * n[1], -s * n[0] + c * n[1])
+                    sign = self.face_sign.setdefault(g, float(self.bias_rng.choice((-1.0, 1.0))))
+                    bias = sign * self.noise * math.radians(float(np.interp(dist, TAG_BIAS_D, TAG_BIAS_DEG)))
+                    nr = (c * n[0] + s * n[1], -s * n[0] + c * n[1])
+                    cb, sb = math.cos(bias), math.sin(bias)
+                    best[tag] = (dist, c * dx + s * dy, -s * dx + c * dy,
+                                 cb * nr[0] - sb * nr[1], sb * nr[0] + cb * nr[1])
         return best
 
     def publish_tags(self):
         for tag, (dist, x, y, nx, ny) in self.visible_tags().items():
-            # noise per frame: position 0.6 % of the distance, normal direction 4 deg
+            # on top of the bias: position noise 0.6 % of the distance, normal direction 4 deg per frame
             x += self.rng.normal(0, 0.006 * dist * self.noise)
             y += self.rng.normal(0, 0.006 * dist * self.noise)
             a = math.atan2(ny, nx) + self.rng.normal(0, math.radians(4.0) * self.noise)
@@ -257,7 +282,7 @@ class MjSim(Node):
         d = yaml.safe_load(open(layout_path))
         occ, free, res, ox, oy = world.plan.load_map(
             os.path.join(os.path.dirname(os.path.abspath(layout_path)), d["map"]))
-        for pub, o, k in ((self.map_pub, occ, occ | free), (self.plan_pub, self.lay.occ, self.lay.occ | self.lay.free)):
+        for pub, o, k in ((self.map_pub, occ, occ | free), (self.plan_pub, self.plan_lay.occ, self.plan_lay.occ | self.plan_lay.free)):
             g = OccupancyGrid()
             g.header.frame_id, g.header.stamp = "map", self.stamp()
             g.info.resolution = float(res)
@@ -266,6 +291,43 @@ class MjSim(Node):
             g.info.origin.orientation.w = 1.0
             g.data = np.where(o, 100, np.where(k, 0, -1)).astype(np.int8).ravel().tolist()
             pub.publish(g)
+
+    def log_truth(self, t):
+        x, y, th = self.pose()
+        row = [f"{t:.2f}", f"{x:.4f}", f"{y:.4f}", f"{math.degrees(th):.2f}"]
+        try:
+            tf = self.buf.lookup_transform("map", "base_footprint", rclpy.time.Time())
+            p, q = tf.transform.translation, tf.transform.rotation
+            myaw = math.atan2(2 * q.w * q.z, 1 - 2 * q.z * q.z)
+            err = math.hypot(p.x - x, p.y - y) * 100
+            self.mcl_err.append(err)
+            row += [f"{p.x:.4f}", f"{p.y:.4f}", f"{math.degrees(myaw):.2f}", f"{err:.2f}"]
+        except Exception:
+            row += ["", "", "", ""]
+        self.truth.write(",".join(row) + "\n")
+
+    # ------------------------------------------------------------- drawing
+    def draw(self, scn):
+        """Add the lidar beams (red) and the A* path (green) to a MuJoCo scene."""
+        def add(kind, a, b, width, rgba):
+            if scn.ngeom >= scn.maxgeom:
+                return
+            g = scn.geoms[scn.ngeom]
+            mujoco.mjv_initGeom(g, kind, np.zeros(3), np.zeros(3), np.zeros(9), np.array(rgba, np.float32))
+            mujoco.mjv_connector(g, kind, width, np.asarray(a, float), np.asarray(b, float))
+            scn.ngeom += 1
+
+        x, y, _ = self.pose()
+        if self.scan_world is not None:
+            origin = (x, y, world.LIDAR_Z)
+            for i, p in enumerate(self.scan_world):
+                if i % 3 == 0:
+                    add(mujoco.mjtGeom.mjGEOM_LINE, origin, p, 1.0, (1.0, 0.15, 0.1, 0.35))
+                add(mujoco.mjtGeom.mjGEOM_CAPSULE, p, p + (0, 0, 0.004), 0.006, (1.0, 0.1, 0.05, 1.0))
+        for a, b in zip(self.path, self.path[1:]):
+            add(mujoco.mjtGeom.mjGEOM_CAPSULE, (*a, 0.012), (*b, 0.012), 0.008, (0.1, 0.95, 0.3, 1.0))
+        for p in self.path:
+            add(mujoco.mjtGeom.mjGEOM_CAPSULE, (*p, 0.012), (*p, 0.03), 0.016, (0.1, 0.95, 0.3, 1.0))
 
     # ------------------------------------------------------------- result
     def box_report(self):
@@ -299,23 +361,24 @@ class Recorder:
         self.big = mujoco.Renderer(sim.m, 720, 1280)
         self.cam = mujoco.MjvCamera()
         self.cam.lookat[:] = sim.m.stat.center
-        self.cam.distance, self.cam.azimuth, self.cam.elevation = 3.3, 100, -58
+        self.cam.distance, self.cam.azimuth, self.cam.elevation = 4.0, 93, -68
         self.opt = mujoco.MjvOption()
         self.opt.geomgroup[3] = 1
         self.out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (1280, 720))
-        self.next = time.time()
+        self.next = 0.0                           # sim time of the next frame
 
     def frame(self, inset):
-        if time.time() < self.next:
+        if self.sim.d.time < self.next:
             return
         self.big.update_scene(self.sim.d, self.cam, self.opt)
+        self.sim.draw(self.big.scene)
         img = self.big.render().copy()
         if inset is not None:
             small = self.cv2.resize(inset, (384, 288), interpolation=self.cv2.INTER_LINEAR)
             img[720 - 298:720 - 10, 1280 - 394:1280 - 10] = small
         bgr = self.cv2.cvtColor(img, self.cv2.COLOR_RGB2BGR)
         n = 0
-        while time.time() >= self.next and n < 5:      # keep the video in real time if rendering lags
+        while self.sim.d.time >= self.next and n < 5:  # the video plays at robot speed (1x)
             self.out.write(bgr)
             self.next += 1.0 / self.fps
             n += 1
@@ -329,25 +392,31 @@ def main():
     ap.add_argument("--no-image", action="store_true", help="no onboard camera rendering (less CPU / GPU)")
     ap.add_argument("--noise", type=float, default=1.0, help="0 = perfect sensors and odometry")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--plan-layout", help="layout the robot believes, if different from the real one")
+    ap.add_argument("--speed", type=float, default=1.0, help="run faster than real time (run_v1.sh SPEED=)")
+    ap.add_argument("--truth-csv", help="log the true pose next to the MCL pose")
     a = ap.parse_args()
     rclpy.init()
-    sim = MjSim(a.layout, a.noise, a.seed)
+    sim = MjSim(a.layout, a.noise, a.seed, a.plan_layout, a.speed)
     cam_r = None if a.no_image else mujoco.Renderer(sim.m, 240, 320)
     rec = Recorder(sim, a.video) if a.video else None
     viewer = None
     if not a.headless:
-        import mujoco.viewer
-        viewer = mujoco.viewer.launch_passive(sim.m, sim.d, show_left_ui=False, show_right_ui=False)
+        from mujoco import viewer as mj_viewer
+        viewer = mj_viewer.launch_passive(sim.m, sim.d, show_left_ui=False, show_right_ui=False)
         with viewer.lock():
             viewer.opt.geomgroup[3] = 1
             viewer.cam.lookat[:] = sim.m.stat.center
-            viewer.cam.distance, viewer.cam.azimuth, viewer.cam.elevation = 3.3, 100, -58
+            viewer.cam.distance, viewer.cam.azimuth, viewer.cam.elevation = 4.0, 93, -68
     stop = [False]
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.__setitem__(0, True))
+    if a.truth_csv:
+        sim.truth = open(a.truth_csv, "w", buffering=1)
+        sim.truth.write("t,x,y,yaw_deg,mcl_x,mcl_y,mcl_yaw_deg,mcl_err_cm\n")
     sim.get_logger().info(f"MuJoCo sim ready: {len(sim.boxes)} boxes")
 
-    sim_t0 = time.time()
+    sim_t0, lost = time.time(), 0.0
     due = dict(odom=0.0, scan=0.0, tags=0.0, image=0.0, view=0.0, check=0.0)
     period = dict(odom=0.02, scan=0.1, tags=0.1, image=0.2, view=0.033, check=0.1)
     inset = None
@@ -355,16 +424,17 @@ def main():
         while not stop[0] and (viewer is None or viewer.is_running()):
             rclpy.spin_once(sim, timeout_sec=0.0)
             sim.poll_fork()
-            behind = time.time() - sim_t0 - sim.d.time
-            if behind > 0.2:                       # do not try to catch up after a stall
-                sim_t0 += behind - 0.02
+            behind = (time.time() - sim_t0) * a.speed - sim.d.time
+            if behind > 0.2 * a.speed:             # do not try to catch up after a stall
+                lost += behind - 0.02
+                sim_t0 += (behind - 0.02) / a.speed
                 behind = 0.02
             for _ in range(int(behind / sim.m.opt.timestep)):
                 sim.step()
             now = time.time()
             todo = [k for k in due if now >= due[k]]
             for k in todo:
-                due[k] = now + period[k]
+                due[k] = now + period[k] / (1.0 if k == "view" else a.speed)
             if "odom" in todo:
                 sim.publish_odom()
                 sim.fork_pub.publish(Float32(data=float(sim.d.qpos[sim.qfork] * 1000)))
@@ -374,6 +444,8 @@ def main():
                 sim.publish_tags()
             if "check" in todo:
                 sim.check_walls()
+                if sim.truth is not None:
+                    sim.log_truth(sim.d.time)
             if "image" in todo and cam_r is not None:
                 cam_r.update_scene(sim.d, "robot_cam")
                 inset = cam_r.render().copy()
@@ -384,10 +456,18 @@ def main():
             if rec is not None:
                 rec.frame(inset)
             if viewer is not None and "view" in todo:
+                with viewer.lock():
+                    viewer.user_scn.ngeom = 0
+                    sim.draw(viewer.user_scn)
                 viewer.sync()
             time.sleep(0.001)
     finally:
         print(f"wall contacts: {sim.wall_hits} checks (0.1 s each)", flush=True)
+        if lost > 1.0:
+            print(f"WARNING: the sim could not keep {a.speed:g}x, fell behind {lost:.0f} s (use a lower SPEED)", flush=True)
+        if sim.mcl_err:
+            e = np.array(sim.mcl_err)
+            print(f"MCL error: mean {e.mean():.1f} cm, 95% {np.percentile(e, 95):.1f} cm, max {e.max():.1f} cm", flush=True)
         for line in sim.box_report():
             print(line, flush=True)
         if rec is not None:
