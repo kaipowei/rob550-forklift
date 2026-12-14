@@ -204,7 +204,9 @@ def rehearse(path):
     mj = os.path.join(REPO, "sim/mj")
     say(f"Runs {RUN_SCRIPT} on this layout at 2x speed. Takes a few minutes. Close it with Ctrl+C.")
     while ask("s = simulate, Enter = skip").lower() == "s":
-        env = dict(os.environ, SPEED="2", LAYOUT=path, RUN=RUN_SCRIPT)
+        start = list(yaml.safe_load(open(path)).get("start") or [0, 0]) + [0]     # x, y, deg of the layout
+        pose = " ".join(str(v) for v in start[:3])
+        env = dict(os.environ, SPEED="2", LAYOUT=os.path.abspath(path), RUN=RUN_SCRIPT, SPAWN=pose, START=pose)
         try:
             subprocess.run(["bash", "run_v1.sh", "demo"], cwd=mj, env=env)
         except KeyboardInterrupt:

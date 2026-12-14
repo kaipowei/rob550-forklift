@@ -89,6 +89,7 @@ let wallMode = false, wallStart = null, saved = false;
 let sel = -1, drag = null, scale = 1;
 let W = 800, H = 700, zoom = 1;    // map size on screen (CSS px)
 let carSel = false, hover = null;  // the start car is selected; mouse position while "Set start" is on
+let carried = [];          // boxes that were already allowed in the opened layout
 let risk = new Set();      // box names ("R3") you allow to scrape a wall (line "risk: [..]")
 
 // ---------------------------------------------------------------- files
@@ -156,7 +157,7 @@ async function openFiles(files) {
       boxes = layout.boxes; order = layout.order; walls = layout.walls; sel = -1;
       start = [layout.start[0], layout.start[1], layout.start[2] || 0];
       ordered = layout.hasOrder;
-      risk = new Set(layout.risk);
+      risk = new Set(layout.risk); carried = [...layout.risk];
       // older files have no "skip" line: a pair missing from "order" was skipped
       skip = new Set(layout.skip || (layout.hasOrder ? pairsReady().filter(p => !order.includes(p)) : []));
     }
@@ -255,12 +256,12 @@ function draw() {
     ctx.restore();
   });
   boxes.forEach(b => {                                                 // what the planner said
-    const item = (window.REPORT || {})[nameOf(b)];
+    const item = riskItems()[nameOf(b)];
     if (!item) return;
     const [px, py] = toPx(b.x, b.y), allowed = risk.has(nameOf(b));
     ctx.strokeStyle = allowed ? "#e67e00" : "#d50000"; ctx.lineWidth = 4; ctx.setLineDash([7, 5]);
     ctx.beginPath(); ctx.arc(px, py, s * 1.05, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-    pill(allowed ? "wall risk OK" : "! REJECTED", px + s * 1.05 + 62, py, allowed ? "#e67e00" : "#d50000");
+    pill(allowed ? "wall risk OK" : item.saved ? "wall risk off" : "! REJECTED", px + s * 1.05 + 62, py, allowed ? "#e67e00" : "#d50000");
   });
   boxes.forEach((b, i) => {                                            // labels: see-through
     const [px, py] = toPx(b.x, b.y), n = running().indexOf(b.pair);
@@ -285,13 +286,20 @@ function pairsReady() {
 const running = () => order.filter(p => !skip.has(p));
 const nameOf = b => b.color[0].toUpperCase() + b.pair;
 
-// one card per box the planner had trouble with (window.REPORT is set by event3_laptop_v1.py)
+// the boxes to show: what the planner reported, plus the ones allowed in the opened layout
+function riskItems() {
+  const items = { ...(window.REPORT || {}) };
+  for (const n of carried) items[n] ||= { possible: true, saved: true, text: "wall risk was allowed in the saved layout. Untick to take it back." };
+  return items;
+}
+
+// one card per box of riskItems() (window.REPORT is set by event3_laptop_v1.py)
 function showReport() {
   $("report").innerHTML = "";
-  for (const [name, item] of Object.entries(window.REPORT || {})) {
+  for (const [name, item] of Object.entries(riskItems())) {
     const b = boxes.find(v => nameOf(v) === name);
     if (!b) continue;
-    const moved = Math.hypot(b.x - item.x, b.y - item.y) > .005 || Math.abs(wrap(b.yaw - item.yaw)) > .5;
+    const moved = "x" in item && Math.hypot(b.x - item.x, b.y - item.y) > .005 || Math.abs(wrap(b.yaw - item.yaw)) > .5;
     const card = document.createElement("div");
     if (risk.has(name)) card.className = "ok";
     const text = document.createElement("span");
