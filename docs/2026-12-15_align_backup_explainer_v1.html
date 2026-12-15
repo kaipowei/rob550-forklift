@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>對正 (align) 的倒車邏輯</title>
+<style>
+  body { font-family: system-ui, "Noto Sans CJK TC", sans-serif; margin: 0; background: #f6f6f4; color: #222; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 6px 0 2px; }
+  h2 { font-size: 17px; margin: 22px 0 6px; }
+  .sub { color: #666; font-size: 14px; margin-bottom: 10px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 14px; }
+  .ctl label { display: block; font-size: 14px; margin-top: 8px; }
+  .ctl input[type=range] { width: 260px; }
+  .val { display: inline-block; min-width: 56px; font-weight: 600; }
+  .presets button { margin: 3px 4px 3px 0; padding: 5px 9px; border: 1px solid #999; border-radius: 6px; background: #fafafa; cursor: pointer; }
+  table.calc td { padding: 3px 8px; font-size: 14px; }
+  table.calc td.n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bad { color: #c0261b; } .ok { color: #1b7a2f; }
+  svg { background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+  .code { font-family: ui-monospace, monospace; background: #f0f0ee; padding: 8px 10px; border-radius: 6px; font-size: 13px; white-space: pre-wrap; }
+  .q { background: #fff8e1; border-left: 4px solid #f0b400; padding: 8px 12px; margin: 8px 0; font-size: 14px; }
+  .legend span { display: inline-block; margin-right: 14px; font-size: 13px; }
+  .sw { display: inline-block; width: 14px; height: 4px; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<main>
+<h1>對正 (align) 為什麼會倒車,倒到牆</h1>
+<div class="sub">來源:<code>stack_test_v10_1.py</code> 第 297 到 306 行。圖是俯視,tag 在上方,法線 (虛線) 往下指向車。單位 cm。</div>
+
+<div class="row">
+  <div>
+    <svg id="svg" width="560" height="640" viewBox="-40 -14 80 92"></svg>
+    <div class="legend">
+      <span><i class="sw" style="background:#1565c0"></i>車開始的位置</span>
+      <span><i class="sw" style="background:#d32f2f"></i>直直倒車</span>
+      <span><i class="sw" style="background:#2e7d32"></i>斜著滑回法線</span>
+      <span><i class="sw" style="background:#555"></i>牆 (原本)</span>
+      <span><i class="sw" style="background:#d32f2f;opacity:.5"></i>被推開後的牆</span>
+    </div>
+  </div>
+
+  <div style="flex:1; min-width:340px">
+    <div class="card ctl">
+      <b>輸入 (量到的)</b>
+      <label>側偏 lat (車偏離法線多少) <span class="val" id="vlat"></span>
+        <input id="lat" type="range" min="-25" max="25" step="0.5" value="15.6"></label>
+      <label>離 tag 的距離 D <span class="val" id="vD"></span>
+        <input id="D" type="range" min="15" max="60" step="0.5" value="26.2"></label>
+      <b style="display:block;margin-top:12px">程式裡的設定</b>
+      <label>最大斜角 slant (程式預設 30°) <span class="val" id="vslant"></span>
+        <input id="slant" type="range" min="15" max="60" step="1" value="30"></label>
+      <label>D_MIN_LINE (離 tag 最近只到這裡,預設 24 cm) <span class="val" id="vdmin"></span>
+        <input id="dmin" type="range" min="20" max="30" step="0.5" value="24"></label>
+      <label>d_stage (想停的位置,看 log 約 30 cm) <span class="val" id="vstage"></span>
+        <input id="stage" type="range" min="24" max="40" step="0.5" value="30"></label>
+      <b style="display:block;margin-top:12px">車後面</b>
+      <label>車中心到後面牆的距離 <span class="val" id="vwall"></span>
+        <input id="wall" type="range" min="8" max="60" step="0.5" value="17"></label>
+      <label><input id="cap" type="checkbox"> 選項 A:倒車量不超過後面的空間</label>
+      <div class="presets" style="margin-top:10px">
+        <button data-p="15.6,26.2,30,17">G7 這次 (12/15 16:2x)</button>
+        <button data-p="10.7,26.4,30,17">G7 15:54</button>
+        <button data-p="6.3,41.3,30,40">G1 順利的例子</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>程式一步一步在算什麼</h2>
+<div class="row">
+  <div class="card" style="flex:1; min-width:380px">
+    <table class="calc" id="calc"></table>
+  </div>
+  <div class="card" style="flex:1; min-width:380px">
+<div class="code">along = D                                   # 車在法線方向離 tag 多遠
+need  = lat / tan(slant)                    # 想用最多 30° 斜角滑上法線,需要的助跑距離
+if along - need &lt; D_MIN_LINE:               # 助跑不夠
+    backed = drive(-(D_MIN_LINE - (along - need)))   # 直直倒車,補足
+    along  = 倒車後新的 along
+t_along = max(min(d_stage, along - need), D_MIN_LINE)
+go_to_point(法線上離 tag t_along 的點)       # 斜著滑過去
+rotate_to(正對 tag)</div>
+  </div>
+</div>
+
+<h2>幾個重點</h2>
+<div class="q"><b>1.</b> 倒車是沿著「車頭的反方向」,不是沿著法線。車頭對著 tag,所以是沿著「車到 tag 的連線」往後退。<b>退的時候側偏會等比例變大</b> (看表格「倒車後的側偏」),但程式的 need 只算一次,沒有重算。所以倒車之後,斜滑還是要用很大的斜角 (看「實際用到的斜角」)。G7 這次:倒車後斜滑 36.6 cm,和 log 的 moved 36.6 cm 一致。</div>
+<div class="q"><b>2.</b> 側偏越大,<code>need</code> 越大 (lat 乘約 1.73),倒車量也越大。看右邊表格,拉側偏,倒車量幾乎是 1.73 倍。</div>
+<div class="q"><b>3.</b> 這段程式<b>不知道後面有沒有牆</b>。你拉「後面牆的距離」,紅色倒車量不會變,只有牆被推的深度會變。</div>
+<div class="q"><b>4.</b> 為什麼要助跑:車是斜著滑過去,斜角太大 (超過 30°) 會轉太多、容易歪。助跑越長,斜角越小。這是用空間換穩定。</div>
+
+<h2>想一想 (你要自己決定怎麼解)</h2>
+<div class="q"><b>問題 1.</b> 把 slant 拉到 45° 或 60°,倒車量會變多少?代價是什麼 (轉的角度更大,終點對正更容易歪)?</div>
+<div class="q"><b>問題 2.</b> 勾「選項 A」(倒車不超過後面空間)。看右邊表格最下面「需要的斜角」:空間被限制後,要用多大的斜角才到得了法線?這個斜角你願意接受嗎?</div>
+<div class="q"><b>問題 3.</b> 如果不倒車、也不滑,改成「車直接向前開再對正」(離箱子更近),風險是什麼?(提示:D_NO_TURN 22 cm,叉子可能已經在槽裡。)</div>
+<div class="q"><b>問題 4.</b> 牆可以推,不扣分。那倒車擠牆是「要修的問題」,還是「可以接受的行為」?如果接受,有沒有別的風險 (例如牆被推後 MCL 位置跳掉)?</div>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const W = 10.5, F = 19.1, HW = 9.65;   // robot: tail, nose, half width (cm), from event3_plan_v2 _HALF
+const deg = r => r * 180 / Math.PI, rad = d => d * Math.PI / 180;
+function el(tag, attrs, parent) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+function robotPoly(x, y, hx, hy) {
+  const f = [hx, hy], l = [-hy, hx];
+  const P = (a, b) => [x + a * f[0] + b * l[0], y + a * f[1] + b * l[1]];
+  return [P(F, HW), P(F, -HW), P(-W, -HW), P(-W, HW)].map(p => p.join(",")).join(" ");
+}
+function draw() {
+  const lat = +$("lat").value, D = +$("D").value, slant = +$("slant").value, dmin = +$("dmin").value,
+        stage = +$("stage").value, wall = +$("wall").value, cap = $("cap").checked;
+  $("vlat").textContent = lat.toFixed(1) + " cm"; $("vD").textContent = D.toFixed(1) + " cm";
+  $("vslant").textContent = slant + "°"; $("vdmin").textContent = dmin.toFixed(1) + " cm";
+  $("vstage").textContent = stage.toFixed(1) + " cm"; $("vwall").textContent = wall.toFixed(1) + " cm";
+
+  const need = Math.abs(lat) / Math.tan(rad(slant));
+  let backed = 0, along = D;
+  const dist = Math.hypot(lat, D), ux = -lat / dist, uy = -D / dist;      // heading: toward the tag (tag at origin, normal = +y)
+  const free = Math.max(0, wall - W);                                      // free space behind the tail
+  let capped = false;
+  if (along - need < dmin) {
+    backed = dmin - (along - need);
+    if (cap && backed > free) { backed = free; capped = true; }
+  }
+  const sx = lat, sy = D;                                                   // start
+  const ex = sx - ux * backed, ey = sy - uy * backed;                       // after reversing along the heading
+  along = ey;
+  const tAlong = Math.max(Math.min(stage, along - need), dmin);
+  const push = Math.max(0, backed - free);
+  const slantUsed = (ey - tAlong) > 0.01 ? deg(Math.atan(Math.abs(ex) / (ey - tAlong))) : 90;
+  const neededSlant = (ey - dmin) > 0.01 ? deg(Math.atan(Math.abs(ex) / (ey - dmin))) : 90;
+
+  const s = $("svg"); s.innerHTML = "";
+  el("rect", { x: -5, y: -10, width: 10, height: 10, fill: "#eee", stroke: "#999", "stroke-width": .3 }, s);
+  el("text", { x: 0, y: -4, "font-size": 3.2, "text-anchor": "middle", fill: "#555" }, s).textContent = "箱子 / tag";
+  el("line", { x1: -4, y1: 0, x2: 4, y2: 0, stroke: "#222", "stroke-width": .8 }, s);
+  el("line", { x1: 0, y1: 0, x2: 0, y2: 78, stroke: "#999", "stroke-width": .3, "stroke-dasharray": "1.5 1.5" }, s);
+  el("text", { x: 1, y: 76, "font-size": 3, fill: "#888" }, s).textContent = "法線";
+  // D_MIN_LINE guide
+  el("line", { x1: -40, y1: dmin, x2: 40, y2: dmin, stroke: "#bbb", "stroke-width": .25, "stroke-dasharray": "1 1" }, s);
+  el("text", { x: -39, y: dmin - .8, "font-size": 2.6, fill: "#999" }, s).textContent = "D_MIN_LINE " + dmin + " cm";
+  // wall: perpendicular to heading, behind the start, at distance 'wall'
+  const wx = sx - ux * wall, wy = sy - uy * wall, px_ = -uy, py_ = ux;
+  el("line", { x1: wx - px_ * 30, y1: wy - py_ * 30, x2: wx + px_ * 30, y2: wy + py_ * 30, stroke: "#555", "stroke-width": 1.2 }, s);
+  if (push > 0.05) {
+    const qx = wx - ux * push, qy = wy - uy * push;
+    el("line", { x1: qx - px_ * 30, y1: qy - py_ * 30, x2: qx + px_ * 30, y2: qy + py_ * 30, stroke: "#d32f2f", "stroke-width": 1.2, opacity: .5, "stroke-dasharray": "2 1" }, s);
+  }
+  // robots
+  el("polygon", { points: robotPoly(ex, ey, ux, uy), fill: "none", stroke: "#d32f2f", "stroke-width": .5, "stroke-dasharray": "1.2 .8" }, s);
+  el("polygon", { points: robotPoly(sx, sy, ux, uy), fill: "rgba(21,101,192,.08)", stroke: "#1565c0", "stroke-width": .5 }, s);
+  el("line", { x1: sx, y1: sy, x2: sx + ux * 12, y2: sy + uy * 12, stroke: "#1565c0", "stroke-width": .5 }, s);
+  // moves
+  if (backed > 0.01) el("line", { x1: sx, y1: sy, x2: ex, y2: ey, stroke: "#d32f2f", "stroke-width": 1 }, s);
+  el("line", { x1: ex, y1: ey, x2: 0, y2: tAlong, stroke: "#2e7d32", "stroke-width": 1 }, s);
+  el("circle", { cx: 0, cy: tAlong, r: 1.2, fill: "#2e7d32" }, s);
+  el("text", { x: 2, y: tAlong + 1, "font-size": 3, fill: "#2e7d32" }, s).textContent = "終點 " + tAlong.toFixed(1) + " cm";
+
+  const row = (a, b, cls) => `<tr><td>${a}</td><td class="n ${cls || ""}">${b}</td></tr>`;
+  $("calc").innerHTML =
+    row("need = lat / tan(slant)", need.toFixed(1) + " cm") +
+    row("D - need", (D - need).toFixed(1) + " cm", (D - need) < dmin ? "bad" : "ok") +
+    row("是否小於 D_MIN_LINE (" + dmin + ")", (D - need) < dmin ? "是,要倒車" : "否,不用倒車", (D - need) < dmin ? "bad" : "ok") +
+    row("倒車量 backed", backed.toFixed(1) + " cm" + (capped ? " (被選項 A 限制)" : "")) +
+    row("車後面的空間 (牆距離 - 車尾 " + W + ")", free.toFixed(1) + " cm") +
+    row("把牆往後推了", push.toFixed(1) + " cm", push > 0.05 ? "bad" : "ok") +
+    row("倒車後 along", along.toFixed(1) + " cm") +
+    row("倒車後的側偏 (沿連線退,側偏跟著變大)", Math.abs(ex).toFixed(1) + " cm", Math.abs(ex) > Math.abs(lat) + 0.5 ? "bad" : "") +
+    row("倒車後斜滑的距離 (log 的 moved)", Math.hypot(ex, ey - tAlong).toFixed(1) + " cm") +
+    row("終點 t_along", tAlong.toFixed(1) + " cm") +
+    row("實際用到的斜角", slantUsed.toFixed(0) + "°", slantUsed > slant + 0.5 ? "bad" : "") +
+    row("到得了法線 (終點 = D_MIN_LINE) 需要的斜角", neededSlant.toFixed(0) + "°", neededSlant > slant + 0.5 ? "bad" : "ok");
+}
+for (const id of ["lat", "D", "slant", "dmin", "stage", "wall", "cap"]) $(id).addEventListener("input", draw);
+document.querySelectorAll(".presets button").forEach(b => b.addEventListener("click", () => {
+  const [lat, D, slant, wall] = b.dataset.p.split(",").map(Number);
+  $("lat").value = lat; $("D").value = D; $("slant").value = slant; $("wall").value = wall; draw();
+}));
+draw();
+</script>
+</body>
+</html>
