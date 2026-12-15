@@ -1,9 +1,11 @@
 """Which run script and planner the match tools use (menu, laptop command, preflight)."""
-VERSION = 9     # 9 = faster long drives; 8 / 7 / 6 / 5 = older run + planner (one line to go back)
+VERSION = 10    # 10 = even faster long drives; 9 = worked on the robot; 8 / 7 / 6 / 5 older
 
 RUN_SCRIPT, PLANNER, NOTE = {
+    10: ("event3_run_v10.py", "event3_plan_v3",
+         "run v10: faster, NEVER run on the real car (worked on the car: VERSION = 9 in event3_versions_v1.py)"),
     9: ("event3_run_v9.py", "event3_plan_v3",
-        "run v9: passed the simulator, NEVER run on the real car (to go back: event3_versions_v1.py, VERSION = 8)"),
+        "run v9: worked on the real car 12/14 (3/3 and 4/4 pairs)"),
     8: ("event3_run_v8.py", "event3_plan_v3",
         "run v8: passed the simulator, NEVER run on the real car (to go back: event3_versions_v1.py, VERSION)"),
     7: ("event3_run_v7.py", "event3_plan_v3",
