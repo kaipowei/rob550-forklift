@@ -441,6 +441,8 @@ def main():
     if not a.headless:
         from mujoco import viewer as mj_viewer
         viewer = mj_viewer.launch_passive(sim.m, sim.d, show_left_ui=False, show_right_ui=False)
+        if os.environ.get("SIM_LABEL"):                   # text in the window: which version this is
+            viewer.set_texts((mujoco.mjtFont.mjFONT_BIG, mujoco.mjtGridPos.mjGRID_TOPLEFT, os.environ["SIM_LABEL"], ""))
         with viewer.lock():
             viewer.opt.geomgroup[3] = 1
             viewer.cam.lookat[:] = sim.m.stat.center
