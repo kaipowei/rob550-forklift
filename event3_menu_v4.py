@@ -285,7 +285,9 @@ def step_layout(state):
     say("Layout already right: pick it below. Just made one on the laptop: press b, then 4 again (to list it).")
     say("A layout says where the boxes are. 1 = the best guess (newest map, newest file).")
     for n, path in enumerate(found, 1):
-        say(f"{n}) {path.replace(HOME, '~')}   (map {map_of(path)}{', NEWEST MAP' if map_of(path) == newest else ''})")
+        saved = time.strftime("%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
+        say(f"{n}) {path.replace(HOME, '~')}   (saved {saved}, map {map_of(path)}"
+            f"{', NEWEST MAP' if map_of(path) == newest else ''})")
     pick = ask("Enter = 1, a number, or b") or "1"
     if not (pick.isdigit() and 1 <= int(pick) <= len(found)):
         return None
