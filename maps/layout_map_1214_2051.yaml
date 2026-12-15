@@ -1,0 +1,15 @@
+# Event 3 layout, made with layout_editor_v5.html. MAP frame of map_1214_2051.yaml.
+map: map_1214_2051.yaml
+box_size: 0.1
+start: [0.343, 0.134, 0]
+order: [7, 1, 5, 3]
+risk: [G7]
+boxes:
+  - {color: green, pair: 1, x: 0.162, y: 2.158, yaw_deg: -53}
+  - {color: green, pair: 3, x: 0.19, y: 0.579, yaw_deg: 43}
+  - {color: green, pair: 5, x: 0.162, y: 1.347, yaw_deg: 0}
+  - {color: red, pair: 5, x: 1.339, y: 2.126, yaw_deg: -52}
+  - {color: red, pair: 3, x: 1.395, y: 0.5, yaw_deg: 34}
+  - {color: red, pair: 1, x: 2.34, y: 1.985, yaw_deg: -136}
+  - {color: green, pair: 7, x: 0.291, y: 1.884, yaw_deg: 40}
+  - {color: red, pair: 7, x: 1.907, y: 1.552, yaw_deg: 89}
