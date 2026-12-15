@@ -18,8 +18,9 @@ MBot Classic, Raspberry Pi 5, ROS 2 Jazzy.
 | `event3_run_v10.py` | v9 with faster long drives (0.40 m/s, turn 1.8 rad/s) | OK on the robot 2026-12-15 when crates sit near the layout; stops with "no path" if a corner crate is far off |
 | `event3_run_v11.py` | v10 plus: after a two-step pick or place, back toward the stand point itself | UNTESTED on the robot (sim: 7.5 cm offset recovers) |
 | `event3_run_v12.py` | v11 plus gentle braking in straight drives (at most 0.2 m/s^2) so the crate does not slide | Ran on the robot 2026-12-15 without problems; not known if the v11 recovery fired |
-| `event3_run_v13.py` | v12 plus: closer than 21.5 cm to turn = back 5 cm and align again; escapes ignore the space behind | UNTESTED on the robot |
-| `event3_menu_v2.py`, `event3_preflight_v1.py`, `event3_plan_v3.py`, `event3_laptop_v1.py`, `layout_editor_v5.html` | Match UI: menu steps 1 to 9, checks, planner with wall-scrape marks (`risk: [G7]`), laptop tool and web layout editor | Used on the robot 2026-12-14 |
+| `event3_run_v13.py` | v12 plus: closer than 21.5 cm to turn = back 5 cm and align again; escapes ignore the space behind | READY-TO-GO (tag `event3-v13-ready`); boxes must be placed exactly as on the web page |
+| `event3_run_v14.py` | v13 plus: boxes the camera measured move to their measured place in the A* map; a box turned 90 deg: red = stack from that face, green = go around to a slot face | UNTESTED on the robot |
+| `event3_menu_v3.py` (v3: prints the laptop part after step 3), `event3_preflight_v1.py`, `event3_plan_v3.py`, `event3_laptop_v1.py`, `layout_editor_v5.html` | Match UI: menu steps 1 to 9, checks, planner with wall-scrape marks (`risk: [G7]`), laptop tool and web layout editor | Used on the robot 2026-12-14 |
 | `sim/mj/run_v1.sh` | MuJoCo simulator with the real MCL and A*; `SPAWN`, `START`, `TRUTH` (crate really somewhere else), `SIM_LABEL`, several at once with `ROS_ID` and `FORK_PORT` | GOOD |
 | `restart_cam_pipeline_v2.sh` | Restart bringup + apriltag only (no SLAM, no controller), used by `stack_test` | GOOD |
 | `insert_test_v8.py` | Older path: SLAM map + A* to the tag, then insert (skips A* when the line is clear) | Tested, see CHANGELOG |
