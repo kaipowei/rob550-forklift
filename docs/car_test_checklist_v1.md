@@ -29,7 +29,7 @@ cd ~/forklift && git log --oneline -1 && git status --short
 ## 2. 更新和開選單
 
 - [ ] **[車]** `cd ~/forklift && git pull --ff-only` (被擋就停下來問 Claude)
-- [ ] **[車]** `python3 ~/forklift/event3_menu_v4.py`
+- [ ] **[車]** `python3 ~/forklift/event3_menu_v5.py`
 - [ ] 選單上面的版本應該是最新 commit,下面那行寫 `run v9`
 - [ ] 選單 `2`:按 `c` 校正叉車 (每次開機都要)。先拉到最上面按 Enter,再拉到碰地按 Enter
 
