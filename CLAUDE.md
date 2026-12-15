@@ -23,22 +23,23 @@ Event 3 (叉車疊箱) 的所有開發都在這個 repo。上層 `Botlab/CLAUDE.
 新文件的規則:給隊友看的用英文,只有 Kaipo 和 Claude 看的用中文。Event 3 文件只放在這個 repo,不要放 Botlab 根目錄或記憶檔。dev log 太長時開 v2,舊的不動。
 
 ## 斷點 (每次 /session-close 覆蓋這一節,只寫「現在」)
-最後更新:2026-12-14 (session close)。比賽一週內 (Kaipo 12/12 說的),Report 12/18。
+最後更新:2026-12-15 (A、B 由模擬器 session 更新)。比賽一週內 (Kaipo 12/12 說的),Report 12/18。
 
-**A. 整場 (MCL + A* + 自寫開車 + stack_test 對正,`event3_run`)**:v4 真車完整跑完 3->4、7->8 兩組 (12/14 凌晨,Kaipo:「基本上沒問題」)。過程與數據在 `docs/event3_run_dev_log_v1.md`。
-- 對正常要 2 到 4 輪。數據:紅箱進場點 0.45 m,第 1 輪在 43 到 45 cm 量法線錯 7 到 9°;綠箱 0.28 到 0.30 m 只錯 0 到 0.6°。提案紅箱 entry_d 改 0.30 m (進場點空間 0.30 m,夠),Kaipo 說先緩緩。
+**A. 整場 (MCL + A* + 自寫開車 + stack_test 對正,`event3_run`)**:真車好版本 v9 (tag `event3-v9-good`):12/14 4 組 4/4,568 s (比賽限時 10 分鐘,餘裕約 30 s)。12/15:v10 (0.40 m/s) 真車「還行」(Kaipo 說箱子位置沒差太多時),v11 (倒向待命點)、v12 (緩煞車,Kaipo 跑過「沒問題」,不確定 v11 脫困有沒有啟動)。選單預設 `VERSION = 12`,退回改 9 或 10。全部過程與數據在 `docs/event3_run_dev_log_v1.md` 第 8 節。
+- 已知問題:**角落箱 (`G3`、`G7`) 實體偏離網頁 > 約 2 cm 時退出可能 `no path`**(v10 真車發生,v11 修偏 > 4 cm 的情況,2 到 4 cm 朝牆仍有缺口)。脫困大批模擬 (dev log 8.6):`G7` 到得了退出的案例,v10 找到路 3/9,v11 10/10,v12 12/12;箱子偏超過約 6 cm 時,失敗在對正與插入,不在退出。
+- 待決定:v13 通用脫困 (叫 A* 前離障礙 < 21 cm 就先移到安全點,dev log 8.4);緩煞車 `DECEL` 0.10 要不要改 0.15 (省約 14 s);箱子四面 tag 是否同號 (沒改 `Box.faces`);網頁 `R1` yaw 改 -148;順序 3 5 7 1。
+- 對正常要 2 到 4 輪。紅箱進場點 0.45 m 第 1 輪法線角錯 7 到 9 度,提案 entry_d 改 0.30 m,Kaipo 說先緩緩。
 - 手動調速:goto 用 `--v`、`--kv`、`--settle`;對正、插入、轉向在 `stack_test_v10_1.py` 第 79 到 88 行 (要改就複製成 v10_2)。
-- stack_test 本身:v10 3/3 成功,v10_1 拿掉起點限制 (dev log 在 `docs/stack_test_dev_log_v1.md`)。
 
-**B. 模擬器**:純 Python `sim/sim2d_v3.py` 可用;ROS 版 `rob550_sim` 做完步驟 A、B。
-- 卡住:模擬裡 slam_toolbox 只吃第一圈掃描。
-- 要先決定:比賽用 slam_toolbox 還是 `mbot_slam slam_node` (Atman 真車用後者),模擬器再接那一套,然後做步驟 C。
-- 細節在 `docs/sim_status_v1.md`。
+**B. 模擬器**:MuJoCo 版 `sim/mj/run_v1.sh` (真 MCL + 真 A* + 假相機,可同時開多個,`SIM_LABEL` 在視窗標版本) 已用來測 v5 到 v12,完整四組約 470 到 560 s (真車 568 s);純 Python `sim/sim2d_v3.py` 與 ROS 版 `rob550_sim` (步驟 A、B) 也在。模擬沒有打滑、煞車慣性,箱子滑不滑只能真車看。
+- 卡住 (ROS 版):模擬裡 slam_toolbox 只吃第一圈掃描。比賽用 slam_toolbox 還是 `mbot_slam slam_node` 還沒決定。細節在 `docs/sim_status_v1.md`。
 
 **C. 一條龍操作介面 (另一個 session 在做)**:交接文件 `docs/match_ui_handoff_v1.md`。已有 (大多 UNTESTED):`event3_plan_v1` (新配置格式、選面、順序)、`event3_run_v5` (sim 183 s 兩組)、`event3_menu_v1`、`event3_preflight_v1`、`event3_drive_v1`、`sim/map_sim_v2` (假相機)、`maps/event3_layout_v5.yaml`。
 - 待測 edge case (Kaipo 12/14 畫的圖):左上房間兩個綠箱一前一後 (要先拿前面的)、房間正中央的綠箱 (叉槽朝左右,進場點可能不到 0.21 m)、紅箱在空地中間 (四面可放)。
 
 **硬體**:12/13 晚 lidar 啟動逾時 1 次、叉車馬達斷電 1 次、叉車通訊連續失敗 (推論:電池)。下次先充電,開機後重新 calibrate 叉車。
+
+**D. 可能要做 Event 2 (巡邏:探索、AprilTag、未知起點)**:Kaipo 12/15 說可能需要做,他認為用現有東西很快能做完 (他的判斷,未驗證)。可用:MCL、A*、自寫 /cmd_vel 開車、AprilTag 偵測。還沒有:frontier 探索、未知起點定位。規則與分數以課程頁面為準,還沒讀。
 
 **下次第一件事**:繼續一條龍介面,在模擬器測上面的 edge case,再上真車用選單跑。
 
