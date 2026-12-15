@@ -1,7 +1,9 @@
 """Which run script and planner the match tools use (menu, laptop command, preflight)."""
-VERSION = 14    # 14 = 13 + measured box places, turned boxes, no-path escape; 13 = READY; 13 = 12 + back 5 cm when too close to turn; 12 = 11 + gentle braking; 11 = 10 + back toward the stand point; 9 = worked on the robot; 10 / 8 / 7 / 6 / 5
+VERSION = 15    # 15 = 14 + look again / turn 15 deg when no tag; 14 = 13 + measured box places, turned boxes, no-path escape; 13 = READY; 13 = 12 + back 5 cm when too close to turn; 12 = 11 + gentle braking; 11 = 10 + back toward the stand point; 9 = worked on the robot; 10 / 8 / 7 / 6 / 5
 
 RUN_SCRIPT, PLANNER, NOTE = {
+    15: ("event3_run_v15.py", "event3_plan_v3",
+         "run v15: UNTESTED on the real car (= v14 + look again / turn 15 deg when no tag; ready: VERSION = 13)"),
     14: ("event3_run_v14.py", "event3_plan_v3",
          "run v14: UNTESTED on the real car (ready version: VERSION = 13)"),
     13: ("event3_run_v13.py", "event3_plan_v3",
