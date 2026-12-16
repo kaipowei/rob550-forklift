@@ -2,6 +2,8 @@
 VERSION = 20    # 20 = 19 + wrong-box limit 50 cm (was 20), map follows the box up to 40 cm (was 15); 19 = 18 + red box: tag k and k+1 both seen, use the more frontal one; 18 = 17 + no long back-up in align, force-stack on red; 17 = 15 + side-face look / swap back; 15 = 14 + look again / turn 15 deg when no tag; 14 = 13 + measured box places, turned boxes, no-path escape; 13 = READY; 13 = 12 + back 5 cm when too close to turn; 12 = 11 + gentle braking; 11 = 10 + back toward the stand point; 9 = worked on the robot; 10 / 8 / 7 / 6 / 5
 
 RUN_SCRIPT, PLANNER, NOTE = {
+    21: ("event3_run_v21.py", "event3_plan_v4",
+         "run v21: UNTESTED on the real car (= v20 + even tag asked / odd tag seen is handled + force: [G5] in the layout drives in at any cost; back: VERSION = 20)"),
     20: ("event3_run_v20.py", "event3_plan_v3",
          "run v20: READY-TO-GO (Kaipo 12/15 night; passed the simulator, not yet run on the real car; last version proven on the car: VERSION = 13)"),
     19: ("event3_run_v19.py", "event3_plan_v3",
