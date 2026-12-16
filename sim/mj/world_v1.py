@@ -31,8 +31,8 @@ from sim2d_v3 import transform              # noqa: E402
 WALL_H = 0.255            # posts measured; walls assumed the same height
 BOX_H = 0.12
 BOX_MASS = 0.10           # kg, ASSUMPTION
-SLOT_Z = (0.005, 0.015)   # slot bottom / top (CAD, not measured on the real box)
-SLOT_Y, SLOT_W = 0.0225, 0.0325
+SLOT_Z = (0.005, float(os.environ.get("SLOT_TOP", 0.015)))   # slot bottom / top (CAD, not measured); SLOT_TOP env = wider test
+SLOT_Y, SLOT_W = 0.0225, float(os.environ.get("SLOT_W", 0.0325))   # SLOT_W env: wider slot = looser insert (12/15)
 TAG_HALF = 0.045          # printed square: 0.054 m tag edge * 10 / 6 (Custom48h12 white + data rings)
 TAG_Z = 0.066             # tag center height on the face, ASSUMPTION
 CAM_POS = (0.058, 0.0, 0.067)
@@ -281,8 +281,13 @@ def build_xml(layout_path, tag_dir=os.path.join(HERE, "tags")):
         b = lay.boxes[name]
         print(f"[world] box {name} overlapped a wall: moved {d * 100:.1f} cm to ({b.x:.3f}, {b.y:.3f})")
     boxes = [line for b in lay.boxes.values() for line in box_body(b)]
+    wall_xml, equality = wall_geoms(polys), ""
+    if os.environ.get("MOVABLE_WALLS") == "1":          # light walls that slide (walls_move_v1.py)
+        import walls_move_v1
+        wall_xml, eq, tn = walls_move_v1.build(polys, WALL_H)
+        equality = "<equality>" + "".join(eq) + "</equality><tendon>" + "".join(tn) + "</tendon>"
     xml = f"""<mujoco model="rob550_event3">
-  <compiler angle="radian" autolimits="true"/>
+  <compiler angle="radian" autolimits="true" balanceinertia="true"/>
   <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" noslip_iterations="3"/>
   <statistic center="{cx:.3f} {cy:.3f} 0.1" extent="2.2"/>
   <visual>
@@ -304,10 +309,11 @@ def build_xml(layout_path, tag_dir=os.path.join(HERE, "tags")):
   <worldbody>
     <light pos="{cx:.2f} {cy:.2f} 3" dir="0 0 -1" diffuse="0.5 0.5 0.5" castshadow="true"/>
     <geom name="floor" type="plane" pos="{cx:.3f} {cy:.3f} 0" size="2.5 2.5 0.1" material="floor" group="0" contype="4" conaffinity="0"/>
-    {chr(10).join(wall_geoms(polys))}
+    {chr(10).join(wall_xml)}
     {chr(10).join(boxes)}
     {chr(10).join(robot_body(dim, None))}
   </worldbody>
+  {equality}
   <actuator>
     <velocity name="vx" joint="base_x" kv="40" forcerange="-12 12"/>
     <velocity name="vy" joint="base_y" kv="40" forcerange="-12 12"/>

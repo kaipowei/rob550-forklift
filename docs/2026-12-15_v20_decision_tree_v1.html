@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>event3_run_v20 決策樹</title>
+<style>
+  body { font-family: system-ui, "Noto Sans CJK TC", sans-serif; margin: 0; background: #f6f6f4; color: #222; }
+  main { max-width: 1050px; margin: 0 auto; padding: 16px 18px 60px; }
+  h1 { font-size: 22px; margin: 6px 0 4px; }
+  .sub { color: #555; font-size: 14px; margin-bottom: 12px; line-height: 1.5; }
+  details { margin: 4px 0 4px 0; padding-left: 14px; border-left: 2px solid #d8d8d4; }
+  details > summary { cursor: pointer; padding: 4px 6px; border-radius: 5px; font-size: 15px; list-style: none; }
+  details > summary::before { content: "▸ "; color: #888; }
+  details[open] > summary::before { content: "▾ "; }
+  details > summary:hover { background: #ecece8; }
+  .step > summary { font-weight: 600; font-size: 16px; background: #fff; border: 1px solid #ddd; }
+  .leaf { margin: 3px 0 3px 14px; padding: 3px 8px; font-size: 14px; border-left: 2px solid #d8d8d4; }
+  .if { color: #6a1b9a; font-weight: 600; }
+  .yes { color: #1b7a2f; font-weight: 600; } .no { color: #c0261b; font-weight: 600; }
+  .stop { background: #fde8e6; color: #b3261e; padding: 0 5px; border-radius: 4px; font-weight: 600; }
+  .v { display: inline-block; font-size: 12px; font-weight: 700; padding: 0 6px; border-radius: 9px; margin-left: 6px; color: #fff; vertical-align: 1px; }
+  .v4 { background: #607d8b; } .v5 { background: #546e7a; } .v6 { background: #00897b; } .v7 { background: #00796b; }
+  .v8 { background: #5d4037; } .v10 { background: #6d4c41; } .v11 { background: #3949ab; } .v12 { background: #5e35b1; }
+  .v13 { background: #8e24aa; } .v14 { background: #d81b60; } .v15 { background: #e65100; } .v17 { background: #2e7d32; }
+  .v18 { background: #c62828; } .v19 { background: #00838f; } .v20 { background: #283593; } .st { background: #455a64; } .pl { background: #0277bd; }
+  code { background: #ecece8; padding: 0 4px; border-radius: 3px; font-size: 13px; }
+  .legend { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.9; }
+  .btns button { margin: 8px 6px 4px 0; padding: 4px 10px; border: 1px solid #999; border-radius: 6px; background: #fafafa; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+<h1>event3_run_v20 一場比賽的決策樹</h1>
+<div class="sub">
+  v20 是一層一層疊上去的:<code>v20 → v19 → v18 → v17 → v15 → v14 → v13 → v12 → v11 → v10 → v8 → v6 (+ v7 的規劃器) → v5 → v4</code>,
+  對正與插入在 <code>stack_test_v10_1.py</code>。v9、v16 不在這條線上。每個判斷後面的標籤是「哪一版加的」。
+  數字 (cm、度) 都是程式裡的常數。點三角形展開或收起。
+</div>
+<div class="legend">
+  <span class="v v4">v4</span> 基本:A* 開車、單段退出
+  <span class="v v5">v5</span> 一組一組跑、tag 位置檢查
+  <span class="v v6">v6</span> 虛擬牆、兩段進場 (站點 → 進場點)
+  <span class="v v7">v7</span> 規劃器 v3 (risk 箱子)
+  <span class="v v8">v8</span> 長路段切小段
+  <span class="v v10">v10</span> 開快
+  <span class="v v11">v11</span> 退出時對準站點
+  <span class="v v12">v12</span> 緩煞車
+  <span class="v v13">v13</span> 太近就退 5 cm、退出不管後方
+  <span class="v v14">v14</span> 量到的箱子位置、轉 90 度的箱子、無路脫困
+  <span class="v v15">v15</span> 看不到 tag 就再看、左右轉
+  <span class="v v17">v17</span> 側面 tag 誤判保護
+  <span class="v v18">v18</span> 對正不倒車太多、紅箱強制疊放
+  <span class="v v19">v19</span> 紅箱:兩個 tag 都看到時選較正面的
+  <span class="v v20">v20</span> 位置限制放寬 (50 cm),地圖跟著箱子 (40 cm)
+  <span class="v st">stack_test</span> 對正與插入 (stack_test_v10_1)
+  <span class="v pl">plan</span> 規劃器 (event3_plan_v1 到 v3)
+</div>
+<div class="btns"><button id="langbtn" onclick="setLang(lang === 'zh' ? 'en' : 'zh')">English</button><button id="b_open" onclick="setAll(true)">全部展開</button><button id="b_close" onclick="setAll(false)">全部收起</button></div>
+
+<details class="step" open><summary>0. 開始前 (選單 step 8 啟動 v20)</summary>
+  <div class="leaf"><span class="if">如果</span> controller_node 還在跑 → <span class="stop">停止</span> (會搶 /cmd_vel) <span class="v v5">v5</span></div>
+  <div class="leaf"><span class="if">如果</span> 20 秒內沒收到 /odom 或 /map_plan → <span class="stop">停止</span> <span class="v v5">v5</span></div>
+  <details><summary>規劃每個箱子的進場方式 (<code>entries</code>) <span class="v pl">plan</span></summary>
+    <div class="leaf">綠箱只能從有叉槽的面 (tag k 的兩面) 進;紅箱四面都可以 <span class="v pl">plan</span></div>
+    <div class="leaf">每一面找站點與進場線:<span class="if">如果</span> 進場點離障礙 &lt; 21 cm (ENTRY_CLEAR) 或撞到別的箱子 → 這面不能用 <span class="v pl">plan</span></div>
+    <div class="leaf"><span class="if">如果</span> 箱子所有面都不行,但在 layout 的 <code>risk</code> 清單 → 允許擦牆的面也用 <span class="v v7">v7</span></div>
+    <div class="leaf"><span class="if">如果</span> 有箱子完全沒有可用的面 → <span class="stop">停止</span> (plan 錯誤) <span class="v v5">v5</span></div>
+  </details>
+</details>
+
+<details class="step" open><summary>1. 每一組:開到綠箱 (<code>goto</code>)</summary>
+  <details open><summary>A* 規劃 (<code>plan</code>)</summary>
+    <div class="leaf"><span class="if">如果</span> 找不到路 (no path) → <b>脫困</b>:在 45 cm 內找離障礙 ≥ 24 cm、直線到得了的點 (同一圈選轉最少),開過去 (前進或後退,可以擦牆),再規劃;最多 3 次,都失敗 → <span class="stop">停止</span> <span class="v v14">v14</span></div>
+    <div class="leaf"><span class="if">如果</span> 還是失敗且 layout 有虛擬牆 → 拿掉虛擬牆再規劃一次 <span class="v v6">v6</span></div>
+  </details>
+  <div class="leaf">沿路徑開:長路段切成 ≤ 1 m 的小段 <span class="v v8">v8</span>,速度預設較快 <span class="v v10">v10</span>,每段 <code>drive</code> 到終點前用緩煞車 (DECEL 0.10) <span class="v v12">v12</span></div>
+  <div class="leaf"><span class="if">如果</span> 任何一段 <code>drive</code> 超過 10 秒 → <span class="stop">停止</span> (drive timeout) <span class="v st">stack_test</span></div>
+  <div class="leaf"><span class="if">如果</span> 這個箱子是「兩段進場」(貼牆的箱子) → 先到站點,再轉向、直走到進場點、轉正 <span class="v v6">v6</span></div>
+</details>
+
+<details class="step" open><summary>2. 在進場點看 tag (<code>check_face</code>)</summary>
+  <details open><summary>找 tag 的迴圈 (最多 4 次) <span class="v v15">v15</span></summary>
+    <div class="leaf">第 1 次:直接看。<span class="if">如果</span> 完全看不到任何 tag → 印出每個 tag 多久前看過,等 3 秒再看 (第 2 次) → 轉 +15 度看 (第 3 次) → 轉 -15 度看 (第 4 次) <span class="v v15">v15</span></div>
+    <div class="leaf"><span class="if">如果</span> 4 次都看不到 → <span class="stop">停止</span> <span class="v v15">v15</span></div>
+  </details>
+  <details open><summary>紅箱:tag k 看起來很斜 (夾角 &gt; 50 度) <span class="v v19">v19</span></summary>
+    <div class="leaf">夾角 = 車頭方向和「正對這一面」的差,只用相機算 (5 筆),不靠 MCL。箱子相鄰兩面差 90 度,所以兩個角度加起來約 90 度 <span class="v v19">v19</span></div>
+    <div class="leaf"><span class="if">如果</span> tag k+1 也看得到,且兩個角度加起來是 90 ± 15 度 → 選角度小的。k+1 較小 → 當成箱子轉了,從 k+1 那面疊 (同 v14 的紅箱做法) <span class="v v19">v19</span></div>
+    <div class="leaf"><span class="if">如果</span> k+1 看不到,或加起來不對 → 後退 10 cm 再量,最多 2 次 (另一面可能只是被畫面邊緣切掉)。最後一次還是不行:兩個都量到就選小的,否則照舊用 k <span class="v v19">v19</span></div>
+    <div class="leaf">綠箱不適用 (只能從有叉槽的 k 面插)。k 夾角 ≤ 50 度或看不到 k → 照舊 <span class="v v19">v19</span></div>
+  </details>
+  <details open><summary><span class="if">如果</span> 看到 tag k (要的那個)</summary>
+    <div class="leaf"><span class="if">如果</span> 量到的位置離 layout &gt; 50 cm (max_diff) → <span class="stop">停止</span> (v5 是 20 cm;v20 改 50 cm,因為紅綠箱在不同區域,tag 號碼就夠分辨) <span class="v v5">v5</span> <span class="v v20">v20</span></div>
+    <div class="leaf"><span class="if">如果</span> 差 ≤ 40 cm (UPDATE_MAX;v14 是 15 cm,v20 改 40 cm) → 把箱子移到量到的位置,更新 A* 地圖 <span class="v v14">v14</span> <span class="v v20">v20</span>;<span class="no">否則</span> 只警告,不更新 <span class="v v14">v14</span></div>
+  </details>
+  <details open><summary><span class="if">如果</span> 看不到 tag k,但看到 tag k+1 (側面)</summary>
+    <div class="leaf"><span class="if">如果</span> 都看不到 k+1 → <span class="stop">停止</span> (印出相機看到哪些 tag) <span class="v v14">v14</span></div>
+    <div class="leaf"><b>先判斷是不是誤判</b>:<span class="if">如果</span> k+1 和車頭的夾角 &gt; 50 度 (FACE_MAX) 且還沒試滿 2 次 → 是側面,箱子沒轉,只是 tag k 不在畫面:後退 10 cm 再看一次 <span class="v v17">v17</span></div>
+    <div class="leaf"><span class="if">如果</span> 夾角 ≤ 50 度 (或已試 2 次) → 認定箱子轉了 90 度,把箱子在地圖上轉 90 度 <span class="v v14">v14</span></div>
+    <div class="leaf">&nbsp;&nbsp;<span class="if">如果</span> 位置差 &gt; 50 cm (max_diff) → <span class="stop">停止</span> <span class="v v14">v14</span></div>
+    <div class="leaf">&nbsp;&nbsp;<span class="if">如果</span> 是<b>紅箱</b> → 直接從 k+1 那面疊 (對正時用 tag k+1) <span class="v v14">v14</span></div>
+    <div class="leaf">&nbsp;&nbsp;<span class="if">如果</span> 是<b>綠箱</b> → 後退 10 cm,用 A* 繞到有叉槽的面,再看一次;<span class="if">如果</span> 已經繞過一次或沒有可用的面 → <span class="stop">停止</span> <span class="v v14">v14</span></div>
+  </details>
+</details>
+
+<details class="step" open><summary>3. 對正 (<code>align</code>,每輪:轉向讓 tag 在畫面中間 → 量 15 次)</summary>
+  <div class="leaf"><span class="if">如果</span> tag 偏離畫面中心 &gt; 2 度且離 tag &lt; 21.5 cm → 不准轉,丟出「fork may be in the slot」<span class="v st">stack_test</span> (21.5 cm 是 <span class="v v13">v13</span> 從 22 改的)</div>
+  <div class="leaf"><span class="if">如果</span> 側偏 &lt; 0.5 cm 且角度 &lt; 3 度 → 對好了,去插入 <span class="v st">stack_test</span></div>
+  <div class="leaf"><span class="if">如果</span> 3 輪後還沒對好 → 照樣插入 (印 NOT aligned) <span class="v st">stack_test</span></div>
+  <details open><summary>沒對好:怎麼移到法線上</summary>
+    <div class="leaf">先算舊做法要倒多少:back = 24 - (D - lat / tan 30°) (cm)</div>
+    <div class="leaf"><span class="if">如果</span> back ≤ 5 cm (一般情況) → <b>完全照舊</b>:倒 back (如果 &gt; 0),用 ≤ 30 度斜角滑到法線上,轉正 <span class="v st">stack_test</span> <span class="v v18">v18 保留</span></div>
+    <div class="leaf"><span class="if">如果</span> back &gt; 5 cm → <b>不再倒那麼多</b>:<span class="if">如果</span> 離 tag &lt; 24 cm 先直退到 24 cm;然後轉向、直走到法線上 (目前距離,24 到 30 cm),轉正 <span class="v v18">v18</span></div>
+  </details>
+  <details open><summary>對正失敗的處理 (由內到外)</summary>
+    <div class="leaf"><span class="if">如果</span> 失敗原因是「太近不能轉」→ 直退 5 cm (不看後方,被擋也繼續) 再對正,最多 3 次 <span class="v v13">v13</span></div>
+    <div class="leaf"><span class="if">如果</span> 正在用 k+1 (轉 90 度的紅箱) 而 k+1 不見了,但看得到 tag k → 改回 tag k,重新量位置,再對正 <span class="v v17">v17</span></div>
+    <div class="leaf"><span class="if">如果</span> 還是失敗:<span class="if">如果</span> 是<b>紅箱</b>且這次對正至少量到過一次 tag → <b>強制疊放</b>:用最後量到的 tag 位置去插入 <span class="v v18">v18</span>;<span class="no">否則</span> <span class="stop">停止</span></div>
+  </details>
+</details>
+
+<details class="step" open><summary>4. 插入、抬起 (綠箱)</summary>
+  <div class="leaf">轉正對法線,慢速 (V_SLOT) 直走到車中心離 tag 8.6 cm <span class="v st">stack_test</span></div>
+  <div class="leaf"><span class="if">如果</span> 超過 10 秒 → <span class="stop">停止</span> (綠箱沒有強制) <span class="v st">stack_test</span></div>
+  <div class="leaf">叉車到 carry 高度,把這個綠箱從 A* 地圖拿掉 <span class="v v5">v5</span></div>
+</details>
+
+<details class="step" open><summary>5. 退出 (<code>exit_back</code>)</summary>
+  <details open><summary><span class="if">如果</span> 是兩段進場的箱子 <span class="v v6">v6</span></summary>
+    <div class="leaf">先沿插入線退到進場距離 (被擋就記錄、繼續) <span class="v v13">v13</span></div>
+    <div class="leaf"><span class="if">如果</span> 車偏離規劃的線 &gt; 4 cm → 車尾對準站點直退 <span class="v v11">v11</span> (v13 起不管空間夠不夠 <span class="v v13">v13</span>);<span class="no">否則</span> 用規劃的方向退 <span class="v v6">v6</span></div>
+  </details>
+  <details open><summary><span class="no">否則</span> (一段進場) <span class="v v4">v4</span></summary>
+    <div class="leaf">沿插入線退到離 tag 30 cm <span class="v v4">v4</span></div>
+    <div class="leaf">往後找一個能轉身的點 (離障礙夠遠):<span class="if">如果</span> 找到 → 退到那裡;<span class="if">如果</span> 沒有 → 退最少距離 <span class="v v4">v4</span>。v13 起後方線碰到牆不再停,只在「中心會進到牆裡 (3 cm)」才停 <span class="v v13">v13</span></div>
+  </details>
+  <div class="leaf">所有退出的後退、轉向:<span class="if">如果</span> 超時 → 記錄後繼續,不停止 <span class="v v13">v13</span></div>
+</details>
+
+<details class="step" open><summary>6. 開到紅箱、看 tag</summary>
+  <div class="leaf">叉車升到 stack 高度,開車與看 tag 同步驟 1、2 (紅箱轉 90 度 → 從 k+1 面疊) <span class="v v14">v14</span></div>
+</details>
+
+<details class="step" open><summary>7. 對正、疊放 (紅箱)</summary>
+  <div class="leaf">對正同步驟 3;失敗且量到過 tag → 強制疊放 <span class="v v18">v18</span></div>
+  <div class="leaf">插入到車中心離 tag 9.1 cm <span class="v st">stack_test</span></div>
+  <div class="leaf"><span class="if">如果</span> 插入超時,且離目標只差 ≤ 3.5 cm (箱子 10 cm,中心偏 5 cm 內不會掉) → 直接放 <span class="v v18">v18</span>;<span class="no">否則</span> <span class="stop">停止</span></div>
+  <div class="leaf">叉車降到 release,直退 15 cm,退出同步驟 5 <span class="v v5">v5</span></div>
+</details>
+
+<details class="step" open><summary>8. 結束</summary>
+  <div class="leaf">全部組數做完 → 印總時間。任何 <span class="stop">停止</span> → 印原因和時間,車停下 <span class="v v5">v5</span></div>
+</details>
+</main>
+<script>
+function setAll(open) { document.querySelectorAll("details").forEach(d => d.open = open); }
+
+const I = '<span class="if">If</span>', E = '<span class="no">else</span>', S = '<span class="stop">STOP</span>';
+const V = v => `<span class="v v${v}">v${v}</span>`, ST = '<span class="v st">stack_test</span>', PL = '<span class="v pl">plan</span>';
+const EN = [
+ "event3_run_v20: decision tree of one match",
+ ` v20 is built in layers: <code>v20 → v19 → v18 → v17 → v15 → v14 → v13 → v12 → v11 → v10 → v8 → v6 (+ v7 planner) → v5 → v4</code>; align and insert are in <code>stack_test_v10_1.py</code>. v9 and v16 are not on this line. The tag after each decision says which version added it. Numbers (cm, deg) are constants in the code. Click a triangle to open or close.`,
+ ` ${V(4)} basic: A* driving, one-step exit ${V(5)} pair by pair, tag place check ${V(6)} virtual walls, two-step entry (stand point → entry) ${V(7)} planner v3 (risk boxes) ${V(8)} long segments split ${V(10)} faster ${V(11)} exit aims at the stand point ${V(12)} gentle braking ${V(13)} too close: back 5 cm; exits ignore the space behind ${V(14)} measured box places, 90 deg turned boxes, no-path escape ${V(15)} no tag: look again, turn left / right ${V(17)} side-face tag guard ${V(18)} align without long back-up, force-stack on red ${V(19)} red box: both tags seen, use the more frontal one ${V(20)} looser wrong-box limit (50 cm), map follows the box (40 cm) ${ST} align and insert (stack_test_v10_1) ${PL} planner (event3_plan_v1 to v3)`,
+ "0. Before the start (menu step 8 starts v20)",
+ `${I} controller_node is still running → ${S} (it would also send /cmd_vel) ${V(5)}`,
+ `${I} no /odom or /map_plan within 20 s → ${S} ${V(5)}`,
+ `Plan how to reach each box (<code>entries</code>) ${PL}`,
+ `Green boxes only from a slot face (the two tag k faces); red boxes from any of the four faces ${PL}`,
+ `For each face, find a stand point and an entry line: ${I} the entry point is &lt; 21 cm (ENTRY_CLEAR) from an obstacle or hits another box → this face can not be used ${PL}`,
+ `${I} no face of a box works, but the box is in the layout's <code>risk</code> list → faces that scrape a wall are allowed ${V(7)}`,
+ `${I} a box has no usable face at all → ${S} (plan error) ${V(5)}`,
+ "1. Each pair: drive to the green box (<code>goto</code>)",
+ "A* plan (<code>plan</code>)",
+ `${I} no path → <b>escape</b>: within 45 cm find a spot ≥ 24 cm from obstacles that a straight line reaches (least turning in the nearest ring), drive there (forward or backward, touching walls is OK), plan again; at most 3 times, all fail → ${S} ${V(14)}`,
+ `${I} it still fails and the layout has virtual walls → plan once more without the virtual walls ${V(6)}`,
+ `Follow the path: long segments split into ≤ 1 m pieces ${V(8)}, faster default speed ${V(10)}, each <code>drive</code> brakes gently before the end (DECEL 0.10) ${V(12)}`,
+ `${I} any <code>drive</code> takes more than 10 s → ${S} (drive timeout) ${ST}`,
+ `${I} this box uses a "two-step entry" (box near a wall) → first the stand point, then turn, drive straight to the entry point, turn square ${V(6)}`,
+ "2. Look at the tag at the entry (<code>check_face</code>)",
+ `Tag search loop (at most 4 tries) ${V(15)}`,
+ `Try 1: just look. ${I} no tag at all → print how long ago each tag was seen, wait 3 s and look (try 2) → turn +15 deg and look (try 3) → turn -15 deg and look (try 4) ${V(15)}`,
+ `${I} nothing after 4 tries → ${S} ${V(15)}`,
+ `Red box: tag k looks very oblique (angle &gt; 50 deg) ${V(19)}`,
+ `Angle = robot heading vs "straight at this face", camera only (5 samples), no MCL. Two faces of a box are 90 deg apart, so the two angles add up to about 90 deg ${V(19)}`,
+ `${I} tag k+1 is seen too and the angles add up to 90 ± 15 → use the smaller angle. k+1 smaller → the box counts as turned, stack from the k+1 face (as v14 does for red) ${V(19)}`,
+ `${I} k+1 is not seen, or the sum is wrong → back 10 cm and measure again, at most 2 times (the other face may just be cut by the picture edge). Last try still bad: both measured → take the smaller, else use k as before ${V(19)}`,
+ `Not for green boxes (only the slot faces, tag k, can be used). Angle of k ≤ 50 deg, or k not seen → as before ${V(19)}`,
+ `${I} tag k (the wanted one) is seen`,
+ `${I} the measured place is &gt; 50 cm (max_diff) from the layout → ${S} (v5: 20 cm; v20: 50 cm, because red and green boxes are in different areas, the tag number is enough) ${V(5)} ${V(20)}`,
+ `${I} off by ≤ 40 cm (UPDATE_MAX; v14: 15 cm, v20: 40 cm) → move the box to the measured place, update the A* map ${V(14)} ${V(20)}; ${E} only a warning, no update ${V(14)}`,
+ `${I} tag k is not seen, but tag k+1 (a side face) is`,
+ `${I} k+1 is not seen either → ${S} (prints which tags the camera sees) ${V(14)}`,
+ `<b>First check for a misjudgment</b>: ${I} the angle between k+1 and the robot heading is &gt; 50 deg (FACE_MAX) and fewer than 2 tries → it is a side face, the box is not turned, tag k is just out of the picture: back 10 cm and look again ${V(17)}`,
+ `${I} the angle is ≤ 50 deg (or 2 tries done) → the box is turned 90 deg; turn it 90 deg in the map ${V(14)}`,
+ `&nbsp;&nbsp;${I} the place is &gt; 50 cm (max_diff) off → ${S} ${V(14)}`,
+ `&nbsp;&nbsp;${I} <b>red box</b> → stack from the k+1 face (align on tag k+1) ${V(14)}`,
+ `&nbsp;&nbsp;${I} <b>green box</b> → back 10 cm, drive around with A* to a slot face, look again; ${I} already went around once or no usable face → ${S} ${V(14)}`,
+ "3. Align (<code>align</code>; each round: turn so the tag is in the picture center → measure 15 times)",
+ `${I} the tag is &gt; 2 deg off the picture center and the robot is &lt; 21.5 cm from the tag → no turning, raise "fork may be in the slot" ${ST} (21.5 cm: ${V(13)} changed it from 22)`,
+ `${I} lateral &lt; 0.5 cm and angle &lt; 3 deg → aligned, go insert ${ST}`,
+ `${I} still not aligned after 3 rounds → insert anyway (prints NOT aligned) ${ST}`,
+ "Not aligned: how to get onto the tag normal",
+ "First compute how far the old way would back up: back = 24 - (D - lat / tan 30°) (cm)",
+ `${I} back ≤ 5 cm (normal case) → <b>exactly the old way</b>: back up by back (if &gt; 0), slant onto the normal at ≤ 30 deg, turn square ${ST} <span class="v v18">v18 keeps it</span>`,
+ `${I} back &gt; 5 cm → <b>no long back-up</b>: ${I} closer than 24 cm to the tag, straight back to 24 cm first; then turn, drive straight onto the normal (at the current distance, 24 to 30 cm), turn square ${V(18)}`,
+ "When align fails (inner to outer)",
+ `${I} the reason is "too close to turn" → straight back 5 cm (space behind not checked, goes on if blocked) and align again, at most 3 times ${V(13)}`,
+ `${I} aligning on k+1 (red box turned 90 deg) and k+1 is lost, but tag k is seen → use tag k again, measure the place, align again ${V(17)}`,
+ `${I} it still fails: ${I} <b>red box</b> and the tag was measured at least once in this align → <b>force-stack</b>: insert using the last measured tag ${V(18)}; ${E} ${S}`,
+ "4. Insert and lift (green box)",
+ `Turn square to the normal, drive straight slowly (V_SLOT) until the robot center is 8.6 cm from the tag ${ST}`,
+ `${I} more than 10 s → ${S} (no force for green boxes) ${ST}`,
+ `Fork to carry height; take this green box out of the A* map ${V(5)}`,
+ "5. Exit (<code>exit_back</code>)",
+ `${I} the box uses a two-step entry ${V(6)}`,
+ `First back along the insert line to the entry distance (if blocked: log it and go on) ${V(13)}`,
+ `${I} the robot is &gt; 4 cm beside the planned line → back straight with the rear aimed at the stand point ${V(11)} (from v13 the room is not checked ${V(13)}); ${E} back along the planned heading ${V(6)}`,
+ `${E} (one-step entry) ${V(4)}`,
+ `Back along the insert line to 30 cm from the tag ${V(4)}`,
+ `Look behind for a point where the robot can turn (far enough from obstacles): ${I} found → back to it; ${I} none → back the minimum ${V(4)}. From v13 the search no longer stops where the line behind touches a wall, only where the center would go into a wall (3 cm) ${V(13)}`,
+ `Every back-up and turn of an exit: ${I} it times out → log it and go on, do not stop ${V(13)}`,
+ "6. Drive to the red box, look at the tag",
+ `Fork up to stack height; drive and look as in steps 1 and 2 (red box turned 90 deg → stack from the k+1 face) ${V(14)}`,
+ "7. Align and stack (red box)",
+ `Align as in step 3; fails but the tag was measured → force-stack ${V(18)}`,
+ `Insert until the robot center is 9.1 cm from the tag ${ST}`,
+ `${I} the insert times out and is only ≤ 3.5 cm short (box is 10 cm, a center off by less than 5 cm does not fall) → release there ${V(18)}; ${E} ${S}`,
+ `Fork down to release, straight back 15 cm, exit as in step 5 ${V(5)}`,
+ "8. End",
+ `All pairs done → print the total time. Any ${S} → print the reason and time, the robot stops ${V(5)}`,
+];
+const els = [...document.querySelectorAll("h1, .sub, .legend, summary, .leaf")];
+const ZH = els.map(e => e.innerHTML);
+if (els.length !== EN.length) console.warn("count mismatch", els.length, EN.length);
+let lang = "zh";
+function setLang(l) {
+  lang = l;
+  els.forEach((e, i) => e.innerHTML = (l === "en" ? EN[i] : ZH[i]) ?? ZH[i]);
+  document.getElementById("langbtn").textContent = l === "en" ? "中文" : "English";
+  document.getElementById("b_open").textContent = l === "en" ? "Open all" : "全部展開";
+  document.getElementById("b_close").textContent = l === "en" ? "Close all" : "全部收起";
+  document.documentElement.lang = l === "en" ? "en" : "zh-Hant";
+}
+
+</script>
+</body>
+</html>

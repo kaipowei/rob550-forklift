@@ -48,7 +48,7 @@ TAU = 0.10                  # wheel speed lag (s), ASSUMPTION
 CMD_TIMEOUT = 0.5           # s without /cmd_vel -> stop
 CAM_HALF_FOV = math.radians(30)
 CAM_MAX_D = 1.2
-CAM_MAX_FACE = math.radians(65)   # tag seen more obliquely than this is not detected
+CAM_MAX_FACE = math.radians(float(os.environ.get("CAM_MAX_FACE_DEG", "65")))   # tag seen more obliquely than this is not detected (the robot saw 75 deg on 12/15: use 80 to reproduce)
 ODOM_SCALE_V, ODOM_SCALE_W = 1.01, 0.985   # odometry error, ASSUMPTION
 WHEEL_BASE = 0.169          # m, wheel centers in the model
 GYRO_SWITCH = 0.1           # rad/s: firmware gyrodometry uses the gyro only above this wheel / gyro difference
@@ -79,12 +79,23 @@ class MjSim(Node):
         xml, self.lay = world.build_xml(layout_path)
         self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
+        if os.environ.get("LOWQ") == "1":              # light picture for the viewer: no shadows, no reflections, no antialiasing
+            self.m.vis.quality.shadowsize = 0
+            self.m.vis.quality.offsamples = 0
+            self.m.mat_reflectance[:] = 0.0
         self.noise, self.rng = noise, np.random.default_rng(seed)
         self.base = self.m.body("base").id
         if os.environ.get("NO_WALL_HIT") == "1":       # walls do not stop anything (they are only seen)
             for i in range(self.m.ngeom):
                 if self.m.geom(i).name.startswith("wall"):
                     self.m.geom_contype[i] = self.m.geom_conaffinity[i] = 0
+        self.push_walls = os.environ.get("PUSH_WALLS") == "1"
+        if self.push_walls:                             # light walls: no force (pushed away), contact depth still logged
+            for i in range(self.m.ngeom):
+                if self.m.geom(i).name.startswith("wall"):
+                    self.m.geom_gap[i] = 1.0             # contact found, but active only past 1 m deep
+        self.max_push = 0.0                             # deepest a wall was pushed (m)
+        self.wbodies = [self.m.body(i).id for i in range(self.m.nbody) if self.m.body(i).name.startswith(("wp", "wl"))]
         self.qx, self.qy, self.qyaw = (self.m.joint(n).qposadr[0] for n in ("base_x", "base_y", "base_yaw"))
         self.vadr = [self.m.joint(n).dofadr[0] for n in ("base_x", "base_y", "base_yaw")]
         self.qfork = self.m.joint("fork").qposadr[0]
@@ -99,6 +110,7 @@ class MjSim(Node):
         self.wall_hits, self.hit_log_t = 0, 0.0
         self.tag_cache = {}
         mujoco.mj_forward(self.m, self.d)
+        self.wall0 = np.array([self.d.xpos[i][:2] for i in self.wbodies]) if self.wbodies else None
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.odom_pub = self.create_publisher(Odometry, "/odom", 10)
@@ -184,7 +196,8 @@ class MjSim(Node):
         self.odom[2] = wrap(self.odom[2] + (wz * sw + math.radians(self.stress["GYRO_BIAS"])) * dt)
 
     def check_walls(self):
-        """Robot (or a box it carries) touching a wall."""
+        """Robot (or a box it carries) touching a wall; with PUSH_WALLS also how deep it pushes in."""
+        hit, who = None, ""
         for i in range(self.d.ncon):
             c = self.d.contact[i]
             names = [self.m.geom(g).name for g in (c.geom1, c.geom2)]
@@ -193,12 +206,17 @@ class MjSim(Node):
             other = [n for n in names if not n.startswith("wall")][0]
             body = self.m.body(self.m.geom_bodyid[self.m.geom(other).id]).name
             if body in ("base", "fork") or (body in self.boxes and self.d.xpos[self.boxes[body]][2] > 0.004):
-                self.wall_hits += 1
-                if time.time() - self.hit_log_t > 1.0:
-                    x, y, th = self.pose()
-                    self.get_logger().warn(f"WALL CONTACT ({other}) at ({x:.3f}, {y:.3f}, {math.degrees(th):.0f} deg)")
-                    self.hit_log_t = time.time()
-                return
+                hit = max(hit, -float(c.dist)) if hit is not None else -float(c.dist)
+                who = other
+        if hit is None:
+            return
+        self.wall_hits += 1
+        self.max_push = max(self.max_push, hit)
+        if time.time() - self.hit_log_t > 1.0:
+            x, y, th = self.pose()
+            self.get_logger().warn(f"WALL CONTACT ({who}) at ({x:.3f}, {y:.3f}, {math.degrees(th):.0f} deg), "
+                                   f"{hit * 100:.1f} cm in")
+            self.hit_log_t = time.time()
 
     # ------------------------------------------------------------- outputs
     def stamp(self):
@@ -258,6 +276,8 @@ class MjSim(Node):
             body = self.boxes[name]
             if np.linalg.norm(self.d.xpos[body][:2] - cam[:2]) > CAM_MAX_D + 0.1:
                 continue
+            if self.d.xpos[body][2] > 0.02 and np.linalg.norm(self.d.xpos[body][:2] - np.array([x, y])) < 0.35:
+                continue                                # the box on our own fork is not a target
             for side, tag, _ in b.faces():
                 g = self.m.geom(f"{name}_tag{side}").id
                 p, n = self.d.geom_xpos[g].copy(), self.d.geom_xmat[g].reshape(3, 3)[:, 2].copy()
@@ -502,6 +522,10 @@ def main():
             time.sleep(0.001)
     finally:
         print(f"wall contacts: {sim.wall_hits} checks (0.1 s each)", flush=True)
+        print(f"wall pushed in at most {sim.max_push * 100:.1f} cm", flush=True)
+        if sim.wbodies:
+            mv = np.linalg.norm(np.array([sim.d.xpos[i][:2] for i in sim.wbodies]) - sim.wall0, axis=1)
+            print(f"MOVABLE walls: {(mv > 0.02).sum()} of {len(mv)} pieces moved more than 2 cm, farthest {mv.max() * 100:.1f} cm", flush=True)
         if lost > 1.0:
             print(f"WARNING: the sim could not keep {a.speed:g}x, fell behind {lost:.0f} s (use a lower SPEED)", flush=True)
         if sim.mcl_err:
