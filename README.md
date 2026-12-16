@@ -24,7 +24,7 @@ MBot Classic, Raspberry Pi 5, ROS 2 Jazzy.
 | `event3_run_v17.py` | v15 + side tag seen at a large angle: back 10 cm and look again; lost swapped tag: go back to tag k | UNTESTED on the robot |
 | `event3_run_v18.py` | v17 + align: no long back-up (straight onto the normal instead); red stack: force the stack when align or insert fails | UNTESTED on the robot |
 | `event3_run_v19.py` | v18 + red box: tag k and k+1 both in view: use the more frontal one (angles add up to 90); k+1 missing: back 10 cm, measure again | UNTESTED on the robot |
-| `event3_run_v20.py` | v19 + wrong-box check 50 cm (was 20), map follows the box up to 40 cm (was 15) | UNTESTED on the robot; menu default (`VERSION = 20`) |
+| `event3_run_v20.py` | v19 + wrong-box check 50 cm (was 20), map follows the box up to 40 cm (was 15) | READY-TO-GO (Kaipo 12/15 night, tag `event3-v20-ready`; passed the simulator, not yet run on the robot); menu default (`VERSION = 20`) |
 | `event3_menu_v5.py` (v5: step 8 can record the camera to ~/videos, `event3_record_v1.py`), `event3_menu_v4.py` (v4: step 4 always prints the laptop part; v3: also after step 3), `event3_preflight_v1.py`, `event3_plan_v3.py`, `event3_laptop_v1.py`, `layout_editor_v5.html` | Match UI: menu steps 1 to 9, checks, planner with wall-scrape marks (`risk: [G7]`), laptop tool and web layout editor | Used on the robot 2026-12-14 |
 | `sim/mj/run_v1.sh` | MuJoCo simulator with the real MCL and A*; `SPAWN`, `START`, `TRUTH` (crate really somewhere else), `SIM_LABEL`, several at once with `ROS_ID` and `FORK_PORT` | GOOD |
 | `restart_cam_pipeline_v2.sh` | Restart bringup + apriltag only (no SLAM, no controller), used by `stack_test` | GOOD |

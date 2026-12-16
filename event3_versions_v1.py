@@ -3,7 +3,7 @@ VERSION = 20    # 20 = 19 + wrong-box limit 50 cm (was 20), map follows the box 
 
 RUN_SCRIPT, PLANNER, NOTE = {
     20: ("event3_run_v20.py", "event3_plan_v3",
-         "run v20: UNTESTED on the real car (= v19 + wrong-box limit 50 cm, map follows the box up to 40 cm; back: VERSION = 19 or 15)"),
+         "run v20: READY-TO-GO (Kaipo 12/15 night; passed the simulator, not yet run on the real car; last version proven on the car: VERSION = 13)"),
     19: ("event3_run_v19.py", "event3_plan_v3",
          "run v19: UNTESTED on the real car (= v18 + red box: use the more frontal of tag k / k+1; back: VERSION = 15)"),
     18: ("event3_run_v18.py", "event3_plan_v3",
