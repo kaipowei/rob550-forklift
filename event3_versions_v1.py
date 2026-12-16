@@ -1,7 +1,9 @@
 """Which run script and planner the match tools use (menu, laptop command, preflight)."""
-VERSION = 19    # 19 = 18 + red box: tag k and k+1 both seen, use the more frontal one; 18 = 17 + no long back-up in align, force-stack on red; 17 = 15 + side-face look / swap back; 15 = 14 + look again / turn 15 deg when no tag; 14 = 13 + measured box places, turned boxes, no-path escape; 13 = READY; 13 = 12 + back 5 cm when too close to turn; 12 = 11 + gentle braking; 11 = 10 + back toward the stand point; 9 = worked on the robot; 10 / 8 / 7 / 6 / 5
+VERSION = 20    # 20 = 19 + wrong-box limit 50 cm (was 20), map follows the box up to 40 cm (was 15); 19 = 18 + red box: tag k and k+1 both seen, use the more frontal one; 18 = 17 + no long back-up in align, force-stack on red; 17 = 15 + side-face look / swap back; 15 = 14 + look again / turn 15 deg when no tag; 14 = 13 + measured box places, turned boxes, no-path escape; 13 = READY; 13 = 12 + back 5 cm when too close to turn; 12 = 11 + gentle braking; 11 = 10 + back toward the stand point; 9 = worked on the robot; 10 / 8 / 7 / 6 / 5
 
 RUN_SCRIPT, PLANNER, NOTE = {
+    20: ("event3_run_v20.py", "event3_plan_v3",
+         "run v20: UNTESTED on the real car (= v19 + wrong-box limit 50 cm, map follows the box up to 40 cm; back: VERSION = 19 or 15)"),
     19: ("event3_run_v19.py", "event3_plan_v3",
          "run v19: UNTESTED on the real car (= v18 + red box: use the more frontal of tag k / k+1; back: VERSION = 15)"),
     18: ("event3_run_v18.py", "event3_plan_v3",
